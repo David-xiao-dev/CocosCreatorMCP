@@ -1,5 +1,570 @@
 [
   {
+    "action": "ui.fixLayout",
+    "name": "ui_fix_layout",
+    "domain": "ui",
+    "description": "Move a direct Canvas child just enough to fit inside its Canvas with margin. Refuses Widget, parent Layout and oversized nodes. Preview first.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "margin": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "render.configure",
+    "name": "render_configure",
+    "domain": "render",
+    "description": "Ensure a render component and set typed properties. Use component.properties for fields and {$asset:url} for meshes, material arrays and clips. Missing component previews cannot check property types.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "component": {
+          "type": "string",
+          "enum": [
+            "cc.MeshRenderer",
+            "cc.SkinnedMeshRenderer",
+            "cc.DirectionalLight",
+            "cc.SpotLight",
+            "cc.SphereLight",
+            "cc.Camera",
+            "cc.ParticleSystem"
+          ]
+        },
+        "properties": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "node",
+        "component"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "physics.configure",
+    "name": "physics_configure",
+    "domain": "physics",
+    "description": "Ensure a physics component and set typed properties. Use component.properties for fields and {$asset:url} for meshes, material arrays and clips. Missing component previews cannot check property types.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "component": {
+          "type": "string",
+          "enum": [
+            "cc.RigidBody",
+            "cc.BoxCollider",
+            "cc.SphereCollider",
+            "cc.CapsuleCollider",
+            "cc.MeshCollider",
+            "cc.RigidBody2D",
+            "cc.BoxCollider2D",
+            "cc.CircleCollider2D",
+            "cc.PolygonCollider2D"
+          ]
+        },
+        "properties": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "node",
+        "component"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "audio.configure",
+    "name": "audio_configure",
+    "domain": "audio",
+    "description": "Ensure a audio component and set typed properties. Use component.properties for fields and {$asset:url} for meshes, material arrays and clips. Missing component previews cannot check property types.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "component": {
+          "type": "string",
+          "enum": [
+            "cc.AudioSource"
+          ]
+        },
+        "properties": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "node",
+        "component"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "workflow.resume",
+    "name": "workflow_resume",
+    "domain": "workflow",
+    "description": "Resume a failed batch once within 5 minutes. Skips completed steps and preserves refs. Verify partial effects first. Supply corrected params for failedId if needed. Defaults to dryRun.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "resumeId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "failedId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "resumeId",
+        "failedId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "editor.undo",
+    "name": "editor_undo",
+    "domain": "editor",
+    "description": "Request one native scene undo and compare serialized scene hashes. Inspect changed before continuing.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "editor.redo",
+    "name": "editor_redo",
+    "domain": "editor",
+    "description": "Request one native scene redo and compare serialized scene hashes. Inspect changed before continuing.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "scene.create",
+    "name": "scene_create",
+    "domain": "scene",
+    "description": "Create empty scene using current environment. Refuses overwrite. Leaves current editor open. Use scene.open separately.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "ends_with",
+          "allOf": [
+            {
+              "pattern": "^db:\\/\\/assets\\/.*"
+            },
+            {
+              "pattern": ".*\\.scene$"
+            }
+          ]
+        },
+        "dryRun": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "scene.saveAs",
+    "name": "scene_saveAs",
+    "domain": "scene",
+    "description": "Save current in-memory scene as a new copy. Refuses overwrite. Leaves current editor open. Use scene.open separately.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "ends_with",
+          "allOf": [
+            {
+              "pattern": "^db:\\/\\/assets\\/.*"
+            },
+            {
+              "pattern": ".*\\.scene$"
+            }
+          ]
+        },
+        "dryRun": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "component.batch",
+    "name": "component_batch",
+    "domain": "component",
+    "description": "Prevalidate typed edits, check previous values, verify final readback, restore earlier unchanged targets on failure. One entry per existing component. Non-atomic.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "edits": {
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "node": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "component": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "properties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "node",
+              "component",
+              "properties"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "edits"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "script.diagnose",
+    "name": "script_diagnose",
+    "domain": "script",
+    "description": "Creator TypeScript single-file transpile diagnostics with positions. No project type checking.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "script.fix",
+    "name": "script_fix",
+    "domain": "script",
+    "description": "Insert unambiguous missing punctuation or apply unique literal replacements. Requires clean transpilation, SHA256, backup and source readback. Defaults to preview.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "expectedRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        },
+        "replacements": {
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "find": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "replace": {
+                "type": "string",
+                "maxLength": 10000
+              }
+            },
+            "required": [
+              "find",
+              "replace"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "asset",
+        "expectedRevision"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "asset.impact",
+    "name": "asset_impact",
+    "domain": "asset",
+    "description": "Inspect native users including subassets and bounded string reference candidates. Computed paths may be missed.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "asset.quarantine",
+    "name": "asset_quarantine",
+    "domain": "asset",
+    "description": "Move unused source to a reversible quarantine URL within assets. Requires clean reference scan. Does not permanently delete.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "expectedRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "asset",
+        "expectedRevision"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "asset.migrate",
+    "name": "asset_migrate",
+    "domain": "asset",
+    "description": "Precheck project moves and reverse earlier verified moves on failure. Non-atomic. Review asset.impact for path references separately.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "moves": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 1000,
+                "format": "starts_with",
+                "pattern": "^db:\\/\\/assets\\/.*"
+              },
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "asset",
+              "url",
+              "expectedRevision"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "moves"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "prefab.nesting",
+    "name": "prefab_nesting",
+    "domain": "prefab",
+    "description": "Follow nested prefab assets and summarize instance overrides, mounted and removed objects.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "limit": {
+          "default": 15,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "action": "scene.view",
     "name": "scene_view",
     "domain": "scene",
@@ -1388,7 +1953,7 @@
     "action": "animation.bind",
     "name": "animation_bind",
     "domain": "animation",
-    "description": "Attach/reuse cc.Animation and bind an existing .anim, preserving existing clips. Optionally set default clip and playOnLoad. Native typed edits; save scene explicitly. This does not verify all animated target paths or business event handlers.",
+    "description": "Attach/reuse Animation or SkeletalAnimation and bind an imported clip (including model subassets), preserving existing clips. Optionally set default clip and playOnLoad. Native typed edits; save scene explicitly. This does not verify all animated target paths or business event handlers.",
     "readOnly": false,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1404,6 +1969,10 @@
           "minLength": 1,
           "maxLength": 1000
         },
+        "skeletal": {
+          "default": false,
+          "type": "boolean"
+        },
         "defaultClip": {
           "default": true,
           "type": "boolean"
@@ -1416,6 +1985,460 @@
       "required": [
         "node",
         "asset"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "runtime.tree",
+    "name": "runtime_tree",
+    "domain": "runtime",
+    "description": "List actual running game nodes and component types by page.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 100,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      "required": [
+        "windowId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "runtime.performance",
+    "name": "runtime_performance",
+    "domain": "runtime",
+    "description": "Sample game FPS, current draw calls and available JS heap.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "durationMs": {
+          "default": 1000,
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 5000
+        }
+      },
+      "required": [
+        "windowId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "ui.hitTest",
+    "name": "ui_hit_test",
+    "domain": "ui",
+    "description": "Project the runtime UI center into preview DIP and test engine hits, viewport and likely blockers. Check business outcome separately.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "windowId",
+        "node"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "runtime.clickNode",
+    "name": "runtime_click_node",
+    "domain": "runtime",
+    "description": "Click a runtime UI node center with real pointer input after hit testing.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "windowId",
+        "node"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "runtime.drag",
+    "name": "runtime_drag",
+    "domain": "runtime",
+    "description": "Drag from a runtime UI node to another visible node.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "steps": {
+          "default": 12,
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 60
+        },
+        "durationMs": {
+          "default": 500,
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 5000
+        }
+      },
+      "required": [
+        "windowId",
+        "node",
+        "to"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "runtime.assert",
+    "name": "runtime_assert",
+    "domain": "runtime",
+    "description": "Assert a runtime.inspect field using JSON pointer (e.g. /active or /label). waitFor polls until matched or timeout.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "path": {
+          "type": "string",
+          "format": "starts_with",
+          "pattern": "^\\/.*"
+        },
+        "operator": {
+          "default": "equals",
+          "type": "string",
+          "enum": [
+            "equals",
+            "contains",
+            "gte",
+            "lte"
+          ]
+        },
+        "expected": {
+          "type": [
+            "string",
+            "boolean",
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "windowId",
+        "node",
+        "path",
+        "expected"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "runtime.waitFor",
+    "name": "runtime_waitFor",
+    "domain": "runtime",
+    "description": "Assert a runtime.inspect field using JSON pointer (e.g. /active or /label). waitFor polls until matched or timeout.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "path": {
+          "type": "string",
+          "format": "starts_with",
+          "pattern": "^\\/.*"
+        },
+        "operator": {
+          "default": "equals",
+          "type": "string",
+          "enum": [
+            "equals",
+            "contains",
+            "gte",
+            "lte"
+          ]
+        },
+        "expected": {
+          "type": [
+            "string",
+            "boolean",
+            "number",
+            "null"
+          ]
+        },
+        "timeoutMs": {
+          "default": 5000,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20000
+        }
+      },
+      "required": [
+        "windowId",
+        "node",
+        "path",
+        "expected"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "ui.capture",
+    "name": "ui_capture",
+    "domain": "ui",
+    "description": "Remember current game viewport pixels as a baseline in memory (last four). For PNG use editor.screenshot.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "windowId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "ui.compare",
+    "name": "ui_compare",
+    "domain": "ui",
+    "description": "Compare game viewport to equal-size baseline. Returns changed pixel bounds and fraction.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "baselineId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "tolerance": {
+          "default": 8,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "maxRatio": {
+          "default": 0.01,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "windowId",
+        "baselineId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "ui.adaptationTest",
+    "name": "ui_adaptation_test",
+    "domain": "ui",
+    "description": "Resize preview, inspect UI visibility, hit targets and overflow, then restore size. May trigger game resize handlers.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sizeTolerance": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "nodes": {
+          "minItems": 1,
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "settleMs": {
+          "default": 400,
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 2000
+        },
+        "sizes": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer",
+                "minimum": 240,
+                "maximum": 2560
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 240,
+                "maximum": 1800
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "windowId",
+        "nodes",
+        "sizes"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "animation.graph",
+    "name": "animation_graph",
+    "domain": "animation",
+    "description": "Inspect running AnimationController state, transition and blend weights. Optionally set a typed variable.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "layer": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99
+        },
+        "variable": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "value": {
+          "type": [
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "windowId",
+        "node"
       ],
       "additionalProperties": false
     }
@@ -1619,6 +2642,7 @@
             "play",
             "queue",
             "skin",
+            "attachment",
             "mix",
             "clear",
             "pause",
@@ -1632,6 +2656,23 @@
         "skin": {
           "type": "string",
           "minLength": 1
+        },
+        "slot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "attachment": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "track": {
           "default": 0,
@@ -1689,7 +2730,7 @@
     "action": "build.start",
     "name": "build_start",
     "domain": "build",
-    "description": "Queue a native Web build of explicit saved project scenes. Requires clean editor and no running build. Uses unique output under project build/cocos-mcp; returns durable runId, not completion. Poll status, inspect logs/artifacts and launch built game. dryRun validates inputs only.",
+    "description": "Queue a build (non-Web experimental, export only, no signing/deploy) of explicit saved project scenes. Requires clean editor and no running build. Uses unique output under project build/cocos-mcp; returns durable runId, not completion. Poll status, inspect logs/artifacts and launch built game. dryRun validates inputs only.",
     "readOnly": false,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1700,8 +2741,20 @@
           "type": "string",
           "enum": [
             "web-desktop",
-            "web-mobile"
+            "web-mobile",
+            "android",
+            "ios",
+            "wechatgame",
+            "bytedance-mini-game"
           ]
+        },
+        "appid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+        },
+        "packageName": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][\\w]*(\\.[a-zA-Z][\\w]*)+$"
         },
         "scenes": {
           "minItems": 1,
@@ -1763,7 +2816,7 @@
     "action": "build.artifacts",
     "name": "build_artifacts",
     "domain": "build",
-    "description": "Require native terminal success, inventory owned Web output and verify nonempty index/JS. Optional per-file SHA256; bounded result. Files existing alone are not gameplay verification; use build.preview and runtime checks.",
+    "description": "Require native terminal success, classify Web, mini-game, native resources or packages and inventory the output. Optional per-file SHA256; bounded result. Files existing alone are not gameplay verification; use build.preview and runtime checks.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

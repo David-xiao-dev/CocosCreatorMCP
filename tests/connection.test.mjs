@@ -9,7 +9,7 @@ const { connection } = createRequire(import.meta.url)('../extension/connection.c
 test('complete extension resolves relocated paths and Electron environment without source installer or PATH', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cocos portable 中文 '));
   try {
-    const directory = path.join(root, 'original', 'cocos-codex-bridge');
+    const directory = path.join(root, 'original', 'cocos-creator-mcp');
     for (const file of ['src/server.mjs', 'package.json', 'extension/workflow.cjs', 'scripts/generate-catalog.mjs', 'node_modules/@modelcontextprotocol/sdk/package.json', 'node_modules/zod/package.json']) {
       const target = path.join(directory, 'mcp', file);
       await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, '{}');

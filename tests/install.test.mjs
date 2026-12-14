@@ -11,7 +11,9 @@ test('fresh install emits real TOML lines and usable absolute paths; repeated in
   const project = await fs.mkdtemp(path.join(os.tmpdir(), 'cocos install space-'));
   try {
     await fs.writeFile(path.join(project, 'package.json'), JSON.stringify({ creator: { version: '3.8.8' } }));
-    const install = () => execFileSync(process.execPath, [path.join(root, 'scripts/install.mjs'), '--project', project], { encoding: 'utf8' });
+    const install = (args=['--codex']) => execFileSync(process.execPath, [path.join(root, 'scripts/install.mjs'), '--project', project,...args], { encoding: 'utf8' });
+    install([]);
+    await assert.rejects(fs.access(path.join(project,'.codex')), {code:'ENOENT'});
     install();
     const configPath = path.join(project, '.codex/config.toml');
     const config = await fs.readFile(configPath, 'utf8');
@@ -26,10 +28,10 @@ test('fresh install emits real TOML lines and usable absolute paths; repeated in
     assert.match(install(), /Existing config preserved/);
     assert.equal(await fs.readFile(configPath, 'utf8'), custom);
     assert.equal(await fs.readFile(path.join(project, '.codex/cocos-mcp.example.toml'), 'utf8'), config);
-    const descriptor = JSON.parse(await fs.readFile(path.join(project, 'extensions/cocos-codex-bridge/installation.json'), 'utf8'));
+    const descriptor = JSON.parse(await fs.readFile(path.join(project, 'extensions/cocos-creator-mcp/installation.json'), 'utf8'));
     assert.equal(descriptor.node, process.execPath);
     assert.equal(descriptor.server, path.join(root, 'src/server.mjs'));
-    const installed = path.join(project, 'extensions/cocos-codex-bridge');
+    const installed = path.join(project, 'extensions/cocos-creator-mcp');
     assert.equal(await fs.readFile(path.join(installed, 'LICENSE'), 'utf8'), await fs.readFile(path.join(root, 'LICENSE'), 'utf8'));
     assert.equal(await fs.readFile(path.join(installed, 'docs/LICENSING.md'), 'utf8'), await fs.readFile(path.join(root, 'docs/LICENSING.md'), 'utf8'));
   } finally {

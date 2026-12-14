@@ -1,6 +1,6 @@
 # 安装与使用（Creator 3.8.8）
 
-当前是 **0.8.1 开发预览**。普通用户推荐完整扩展 ZIP：不需要单独安装 Node.js、npm、MCP SDK 或服务器。源码开发者的安装方式放在第 5 节。已验证范围见 [COVERAGE](COVERAGE.md)，维护者发布流程见 [GitHub 发布指南](GITHUB-RELEASE.md)。
+当前是 **1.4.0-alpha.4 开发预览**。普通用户推荐完整扩展 ZIP：不需要单独安装 Node.js、npm、MCP SDK 或服务器。源码开发者的安装方式放在第 5 节。已验证范围见 [COVERAGE](COVERAGE.md)，维护者发布流程见 [GitHub 发布指南](GITHUB-RELEASE.md)。
 
 **使用范围：个人学习和非商业使用免费；商业游戏、公司/组织或客户项目、收费服务以及再分发须事先书面授权。** 见 [LICENSE](../LICENSE) 与 [许可说明](LICENSING.md)，联系 [17268680050@163.com](mailto:17268680050@163.com)。没有激活码不等于允许未经授权的商业使用。
 
@@ -8,7 +8,7 @@
 
 先准备 **Cocos Creator 3.8.8**、一个 Creator 项目，以及能够正常使用模型的 AI 客户端。Cocos Dashboard 不包含编辑器，须另外安装 Creator。完整扩展目前真实验证的是 Windows + Creator 3.8.8；其他系统的 Creator 集成待验证。
 
-打开 [GitHub Releases](https://github.com/David-xiao-dev/CocosCreatorMCP/releases)，选择 **`cocos-creator-mcp-0.8.1-extension.zip`**。
+使用本地打包目录或打开 [GitHub Releases](https://github.com/David-xiao-dev/CocosCreatorMCP/releases)，选择 **`cocos-creator-mcp-1.4.0-alpha.4-extension.zip`**。
 
 | 文件 | 面向谁 | 要求 |
 | --- | --- | --- |
@@ -21,15 +21,15 @@
 可选校验：下载附件中的 SHA256SUMS.txt，对照 PowerShell 输出：
 
 ```powershell
-Get-FileHash '.\cocos-creator-mcp-0.8.1-extension.zip' -Algorithm SHA256
+Get-FileHash '.\cocos-creator-mcp-1.4.0-alpha.4-extension.zip' -Algorithm SHA256
 ```
 
 ## 2. 解压并启用扩展
 
 1. 保存并关闭目标项目的 Creator。
 2. 解压下载的 extension.zip。
-3. 将整个 **`cocos-codex-bridge` 文件夹**放入游戏工程的 **`extensions`** 目录，没有 extensions 就新建。
-4. 用 Creator 3.8.8 打开该工程，在扩展管理器中启用 `cocos-codex-bridge`。
+3. 将整个 **`cocos-creator-mcp` 文件夹**放入游戏工程的 **`extensions`** 目录，没有 extensions 就新建。
+4. 用 Creator 3.8.8 打开该工程，在扩展管理器中启用 `cocos-creator-mcp`。
 5. 打开 **扩展 → Cocos MCP → 控制台 → 连接与设置**。
 
 目录应是这样，不要双重嵌套，也不要只复制 main.js：
@@ -39,7 +39,7 @@ MyGame/
   assets/
   package.json
   extensions/
-    cocos-codex-bridge/
+    cocos-creator-mcp/
       package.json
       main.js
       connection.cjs
@@ -52,18 +52,35 @@ MyGame/
 
 `mcp/` 及其中的依赖已打包好，请保留。扩展不需要在线安装依赖，不会首次启动时偷偷运行 npm，也不包含 Creator 或 Node 的二进制副本。它使用本机 Creator 自带的运行环境；客户端会自动启动 MCP 通信进程，用户不必另开终端或购买服务器。
 
-面板显示“完整扩展已就绪”后，下一步配置 AI 客户端。**只启用扩展不会自动把它添加到你的 AI 客户端。** 面板的 UI 模板等本地操作可以直接使用，AI 连接还需第 3 步。
+启用后会自动启动本机 HTTP 服务，关闭面板不影响使用。首次连接选择以下一种方式即可。
 
 ## 3. 添加一次 AI 客户端连接
 
-### Codex
+### 快速连接
 
-点击面板 **复制 Codex TOML**，合并到客户端的 MCP 配置。完整包自动填入本机 Creator 和游戏工程路径，例如：
+从旧版升级时，请关闭项目，将旧的 cocos-codex-bridge 移出 extensions，再解压新版。原 STDIO 配置需要重新复制，HTTP 地址在端口和项目本地设置未变时可复用。
+
+Gemini CLI 和 Claude Code 可在本机用以下命令注册服务。将占位符替换为控制台复制的完整地址，任选对应的一条。不要把地址提交到仓库。
+
+```sh
+gemini mcp add --transport http cocos_creator "<完整地址>"
+claude mcp add --transport http cocos_creator "<完整地址>"
+```
+
+支持 mcpServers JSON 的客户端也可直接合并「复制 STDIO 配置」的内容。连接后调用 cocos_status 核对项目路径。本机回环地址无法由远端云服务直接访问。
+
+Codex 用户可在「连接设置」点击「配置 Codex」，用项目级 STDIO 配置连接，无需设置端口。只创建缺失的 .codex/config.toml，已有文件请手动合并。信任项目并重新打开 Codex 后运行 cocos_status。
+
+其他支持 Streamable HTTP 的桌面客户端点击「复制 HTTP 地址」，粘贴到客户端的 MCP URL 设置。默认端口 8765，被占用会自动改用可用端口并保存，变更后需重新复制。地址包含本项目的私有随机路径，请勿分享或提交 local/cocos-mcp/http.json。服务仅监听本机。停止 HTTP 不影响 STDIO。高级工具、原版控制台及通用 STDIO JSON 可在「连接设置 → 打开高级工具」找到。
+
+### Codex 手动配置
+
+点击面板「连接设置 → 复制 Codex 配置」，合并到客户端的 MCP 配置。完整包自动填入本机 Creator 和游戏工程路径，例如：
 
 ```toml
 [mcp_servers.cocos_creator]
 command = "C:/ProgramData/cocos/editors/Creator/3.8.8/CocosCreator.exe"
-args = ["D:/Games/MyGame/extensions/cocos-codex-bridge/mcp/src/server.mjs", "--project", "D:/Games/MyGame"]
+args = ["D:/Games/MyGame/extensions/cocos-creator-mcp/mcp/src/server.mjs", "--project", "D:/Games/MyGame"]
 startup_timeout_sec = 15
 tool_timeout_sec = 90
 
@@ -83,7 +100,7 @@ ELECTRON_RUN_AS_NODE = "1"
 
 点击 **复制通用 STDIO JSON**，按客户端要求合并 mcpServers 配置。完整包的 JSON 同样包含 command、args 和 env，不要漏掉 `ELECTRON_RUN_AS_NODE`。这要求客户端支持 STDIO 子进程的环境变量。
 
-当前提供的是 **STDIO MCP**。Creator 内部 `127.0.0.1` RPC 地址不是可填到客户端的 Streamable HTTP MCP URL；无需固定端口、开放公网防火墙或提供桥接 API Key。模型服务仍由你选择的 AI 客户端提供，其登录与费用按对应产品管理。
+原有内部 RPC 地址仅供桥接使用。请从主面板复制 HTTP 地址。
 
 ## 4. 检查是否连接成功
 
@@ -91,7 +108,7 @@ ELECTRON_RUN_AS_NODE = "1"
 
 > 使用 cocos_status 核对项目和 Creator 版本。先只读取当前场景，不做修改。通过 cocos_catalog 查询所需操作参数，不要猜操作名称。
 
-正常情况下有四个 MCP 工具：`cocos_status`、`cocos_catalog`、`cocos_execute`、`cocos_observe`。目录按需提供 90 项操作 schema。
+正常情况下有四个 MCP 工具：`cocos_status`、`cocos_catalog`、`cocos_execute`、`cocos_observe`。目录按需提供 117 项操作 schema。
 
 继续尝试 UI 模板时可以说：
 
@@ -117,7 +134,7 @@ node scripts/cli.mjs install --project 'D:\Games\MyGame'
 
 Windows 使用 npm.cmd 可避开 npm.ps1 执行策略问题。也可下载 source ZIP，进入解压后的 package/ 目录安装。package.json 仍有 private:true，不能猜测 npx 包名作为安装入口。
 
-安装器复制扩展和许可文件，写入本机 installation.json，并准备工程级 `.codex/config.toml`；已有不同配置会保留，另写 cocos-mcp.example.toml 供合并。源码方式的面板配置使用独立 Node 路径和源码 src/server.mjs，不需要 Electron 环境变量。不要把源码安装与完整包覆盖混用；安装器发现已有完整扩展时会拒绝。
+安装器复制扩展和许可文件，写入本机 installation.json。仅在追加 `--codex` 时准备工程级 `.codex/config.toml`，已有不同配置会保留，另写 cocos-mcp.example.toml 供合并。源码方式的面板配置使用独立 Node 路径和源码 src/server.mjs，不需要 Electron 环境变量。不要把源码安装与完整包覆盖混用。
 
 检查源码安装：
 
@@ -129,13 +146,13 @@ Doctor 的部分检查需要面板启用高级消息接口。关闭高级接口�
 
 ## 6. 更新、移动、回退与卸载
 
-完整包更新：保存并关闭 Creator、断开 MCP 连接，备份并移走旧 `extensions/cocos-codex-bridge/`，解压新版完整文件夹到同一位置。重新打开项目，从面板复制新配置并重连。不要只覆盖几个 JS，也不要混用源码包或旧版依赖。
+完整包更新：保存并关闭 Creator、断开 MCP 连接，备份并移走旧 `extensions/cocos-creator-mcp/`，解压新版完整文件夹到同一位置。重新打开项目，从面板复制新配置并重连。不要只覆盖几个 JS，也不要混用源码包或旧版依赖。
 
 移动游戏工程、改扩展文件夹位置或更换 Creator 安装位置后，旧配置的绝对路径会失效；从新位置的面板重新复制配置即可，不用运行 npm。多个项目各自有扩展与独立连接；`--project` 决定目标，不随当前前台工程自动切换。多个配置不要使用重复服务名。
 
 回退时同样替换为完整旧版并恢复对应配置。插件回退不会自动回退已经修改的场景或资源，需要另用 Git 或项目备份恢复。0.8.0 旧包仍需其原有源码安装方式。
 
-卸载：关闭 Creator 和 MCP 连接，移除整个 cocos-codex-bridge 文件夹，只删除客户端中本服务配置段（包括 env 子表），不要删除其他设置或整个 .codex 目录。源码方式还可按需移除独立源码目录。
+卸载：关闭 Creator 和 MCP 连接，移除整个 cocos-creator-mcp 文件夹，只删除客户端中本服务配置段（包括 env 子表），不要删除其他设置或整个 .codex 目录。源码方式还可按需移除独立源码目录。
 
 工程 `local/cocos-mcp/` 可能含设置与恢复备份，`temp/cocos-mcp/` 含临时连接信息；确认不再需要恢复后自行清理。卸载不自动删除游戏节点或改写场景。没有原子升级器或一键回滚向导。
 
@@ -143,7 +160,7 @@ Doctor 的部分检查需要面板启用高级消息接口。关闭高级接口�
 
 | 现象 | 处理 |
 | --- | --- |
-| 面板说完整扩展文件缺失 | 重新下载 extension.zip，保留整个 cocos-codex-bridge/mcp/，不要从源仓库只复制 extension/ |
+| 面板说完整扩展文件缺失 | 重新下载 extension.zip，保留整个 cocos-creator-mcp/mcp/，不要从源仓库只复制 extension/ |
 | 面板仍要求源码安装 | 确认下载的是 0.8.1+ extension.zip，避免旧包、Source code ZIP 和双重嵌套 |
 | 启动连接时又弹出 Creator 窗口 | 检查客户端 env 是否包含 ELECTRON_RUN_AS_NODE="1"；重新复制面板配置 |
 | MCP 启动后 ERR_MODULE_NOT_FOUND | 完整包请重新解压，不用 npm；源码用户在 package.json 所在目录运行 npm.cmd ci |
@@ -156,3 +173,7 @@ Doctor 的部分检查需要面板启用高级消息接口。关闭高级接口�
 | 源码 npm ci 网络失败 | 检查 npm 代理/网络，保留 lockfile；完整扩展用户不需要此步骤 |
 
 反馈时记录 MCP/Creator/客户端/系统版本、操作名、脱敏参数、requestId 和最小复现步骤。不要公开连接 token、完整私有工程或账号日志。
+
+## 所见即所得
+
+控制台默认勾选「直接编辑场景（所见即所得）」。客户端应先读取 cocos_status 的 controls.sceneFirst。启用后，页面结构需保存为场景或预制体，脚本仅绑定已有节点。MCP 会限制通用脚本、任意消息、脚本修复和直接写入代码资产等操作。这个开关不控制外部文件编辑器。已有脚本不自动转换。项目设置保存在 local/cocos-mcp/settings.json。

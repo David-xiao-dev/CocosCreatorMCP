@@ -10,21 +10,88 @@ module.exports = async function runtimeBrowser(p) {
     for (const child of n.children) visit(child, path ? `${path}/${child.name}` : child.name, depth + 1);
   }
   visit(root, '', 0);
+  if (p.op === 'runtime.tree') {
+    return { scene: root.uuid, total: nodes.length, nodes: nodes.slice(p.offset, p.offset + p.limit).map(({ node, path }) => ({
+      uuid: node.uuid, path, name: node.name, active: node.activeInHierarchy,
+      components: node.getComponents(cc.Component).map(c => cc.js.getClassName(c))
+    })) };
+  }
+  if (p.op === 'runtime.performance') {
+    const start = performance.now(), frames = cc.director.getTotalFrames();
+    await new Promise(resolve => setTimeout(resolve, p.durationMs));
+    const elapsedMs = performance.now() - start;
+    return { elapsedMs, fps: (cc.director.getTotalFrames() - frames) * 1000 / elapsedMs,
+      heapBytes: performance.memory?.usedJSHeapSize ?? null, drawCalls: cc.director.root?.device?.numDrawCalls ?? null, nodes: nodes.length };
+  }
   let matches = nodes.filter(n => n.node.uuid === p.node);
   if (!matches.length) matches = nodes.filter(n => n.path === p.node?.replace(/^\//, '') || n.node.name === p.node);
   if (matches.length !== 1) throw new Error(`Expected one runtime node; found ${matches.length}. Use exact path/UUID.`);
   const { node, path } = matches[0];
+  if (p.op === 'ui.hitTest') {
+    const canvas = document.getElementById('GameCanvas') || document.querySelector('canvas');
+    const ui = node.getComponent(cc.UITransform);
+    let parent = node, camera;
+    while (parent && !camera) {
+      camera = parent.getComponent(cc.Canvas)?.cameraComponent;
+      parent = parent.parent;
+    }
+    if (!ui || !camera || !canvas?.width || !canvas.height) throw new Error('Expected a Canvas UI node with camera.');
+    const rect = canvas.getBoundingClientRect();
+    function project(x,y) {
+      const screen = camera.worldToScreen(ui.convertToWorldSpaceAR(new cc.Vec3((x-ui.anchorX)*ui.width,(y-ui.anchorY)*ui.height,0)));
+      return { x: rect.x + screen.x / canvas.width * rect.width, y: rect.y + (1-screen.y/canvas.height)*rect.height, screen };
+    }
+    const center = project(.5,.5);
+    const point = new cc.Vec2(center.screen.x,center.screen.y);
+    const corners = [[0,0],[1,0],[1,1],[0,1]].map(([x,y]) => project(x,y));
+    const xs = corners.map(c=>c.x), ys = corners.map(c=>c.y);
+    const bounds = { left:Math.min(...xs), top:Math.min(...ys), right:Math.max(...xs), bottom:Math.max(...ys) };
+    const x = Math.round(center.x), y = Math.round(center.y);
+    const blockers = [];
+    for (const {node:other,path:otherPath} of nodes.slice(nodes.indexOf(matches[0])+1)) {
+      if (!other.activeInHierarchy || other.isChildOf(node)) continue;
+      if ((other.getComponent(cc.BlockInputEvents)?.enabled || other.getComponent(cc.Button)?.enabled)
+          && other.getComponent(cc.UITransform)?.hitTest(point)) blockers.push(otherPath);
+    }
+    const visible = x>=0 && y>=0 && x<innerWidth && y<innerHeight && document.elementFromPoint(x,y)===canvas;
+    const button = node.getComponent(cc.Button);
+    const hit = !!(node.activeInHierarchy && camera.enabledInHierarchy && (camera.visibility & node.layer) && visible
+      && ui.hitTest(point) && (!button || button.enabled && button.interactable));
+    return { uuid: node.uuid, path, x, y, bounds, width:innerWidth, height:innerHeight,
+      overflow: bounds.left<0 || bounds.top<0 || bounds.right>innerWidth || bounds.bottom>innerHeight,
+      hit, blockers, clickable: hit && !blockers.length, scope:'Center hit and later Button/BlockInputEvents candidates. Confirm effect using runtime.assert.' };
+  }
+  if (p.op === 'animation.graph') {
+    const controller = cc.animation?.AnimationController && node.getComponent(cc.animation.AnimationController);
+    if (!controller) throw new Error('No runtime AnimationController.');
+    if (p.variable !== undefined) {
+      if (typeof controller.getValue(p.variable) !== typeof p.value) throw new Error('Unknown variable or type mismatch.');
+      controller.setValue(p.variable,p.value);
+    }
+    const state = controller.getCurrentStateStatus(p.layer);
+    const transition = controller.getCurrentTransition(p.layer);
+    const clips = iterable => Array.from(iterable, entry => ({name:entry.clip?.name, weight:entry.weight}));
+    return { path, progress:state?.progress, transition:transition && {duration:transition.duration,time:transition.time},
+      current:clips(controller.getCurrentClipStatuses(p.layer)), next:clips(controller.getNextClipStatuses(p.layer)),
+      value:p.variable!==undefined ? controller.getValue(p.variable) : undefined };
+  }
   const stateKey = '__cocosMcpRuntimeEvents_v1';
   let session = window[stateKey];
   if (!session || session.scene !== root.uuid) session = window[stateKey] = { scene: root.uuid, events: [], subscriptions: new Set(), sequence: 0 };
   const emit = (kind, data) => { session.events.push({ seq: ++session.sequence, time: Date.now(), node: node.uuid, kind, ...data }); if (session.events.length > 200) session.events.shift(); };
   const vec = v => ({ x: v.x, y: v.y, z: v.z });
   if (p.domain === 'runtime') {
-    const anim = node.getComponent(cc.Animation), skeleton = node.getComponent(cc.sp.Skeleton);
+    const anim = cc.Animation && node.getComponent(cc.Animation), skeleton = cc.sp?.Skeleton && node.getComponent(cc.sp.Skeleton);
+    const audio = cc.AudioSource && node.getComponent(cc.AudioSource);
+    const physics = (cc.RigidBody && node.getComponent(cc.RigidBody)) || (cc.RigidBody2D && node.getComponent(cc.RigidBody2D));
+    const mesh = cc.MeshRenderer && node.getComponent(cc.MeshRenderer);
     const ui=node.getComponent(cc.UITransform),label=node.getComponent(cc.Label),rich=node.getComponent(cc.RichText);
     const text=label||rich;
     return { scene: root.uuid, uuid: node.uuid, path, name: node.name, active: node.activeInHierarchy, position: vec(node.position), scale: vec(node.scale), eulerAngles: vec(node.eulerAngles),
-      components: node.getComponents(cc.Component).map(c => cc.js.getClassName(c)), label: node.getComponent(cc.Label)?.string,
+      components: node.getComponents(cc.Component).map(c => cc.js.getClassName(c)), label: label?.string,
+      audio: audio ? { playing:audio.playing, volume:audio.volume, loop:audio.loop, time:audio.currentTime } : null,
+      physics: physics ? { enabled:physics.enabled, type:physics.type, group:physics.group, awake:physics.isAwake } : null,
+      mesh: mesh ? { enabled:mesh.enabled, mesh:mesh.mesh?.name, materials:mesh.sharedMaterials.map(m=>m?.name) } : null,
       ui:ui?{size:{width:ui.width,height:ui.height},anchor:{x:ui.anchorX,y:ui.anchorY}}:null,
       text:text?{type:label?'cc.Label':'cc.RichText',preview:text.string.slice(0,160),fontSize:text.fontSize,actualFontSize:label?.actualFontSize,font:text.font?._uuid||null,useSystemFont:text.useSystemFont,fontFamily:text.fontFamily,...(rich?{maxWidth:rich.maxWidth}:{}),scope:'Observed runtime renderer state, not glyph-ink bounds or fallback coverage proof.'}:null,
       animation: anim ? anim.clips.filter(Boolean).map(c => { const s = anim.getState(c.name); return { name: c.name, uuid: c._uuid, time: s?.time, duration: s?.duration, playing: s?.isPlaying, paused: s?.isPaused }; }) : null,
@@ -50,7 +117,7 @@ module.exports = async function runtimeBrowser(p) {
     return { uuid: node.uuid, path, action: p.action, runtimeOnly: true, editorSaved: false };
   }
   if (p.domain === 'spine') {
-    const s = node.getComponent(cc.sp.Skeleton);
+    const s = cc.sp?.Skeleton && node.getComponent(cc.sp.Skeleton);
     if (!s?.skeletonData) throw new Error('Runtime node has no configured sp.Skeleton.');
     const data = s.skeletonData.getRuntimeData(true);
     if (!data) throw new Error('Spine runtime skeleton failed to load.');
@@ -64,6 +131,11 @@ module.exports = async function runtimeBrowser(p) {
       // Per-track listeners avoid replacing listeners owned by gameplay scripts.
       s.setTrackCompleteListener(entry, e => emit('spine.complete', { track: e.trackIndex, animation: e.animation?.name }));
       s.setTrackEventListener(entry, (_entry, e) => emit('spine.event', { track, event: e.data?.name, int: e.intValue, float: e.floatValue, string: e.stringValue }));
+    } else if (p.action === 'attachment') {
+      if (!p.slot || !s.findSlot(p.slot) || p.attachment === undefined) throw new Error('A valid slot and attachment or null are required.');
+      if (p.attachment && !s.getAttachment(p.slot,p.attachment)) throw new Error('Unknown attachment.');
+      s.setAttachment(p.slot,p.attachment);
+      if ((s.findSlot(p.slot).getAttachment()?.name ?? null) !== p.attachment) throw new Error('Attachment readback mismatch.');
     } else if (p.action === 'skin') { if (!p.skin) throw new Error('Spine skin is required.'); s.setSkin(p.skin); s.setSlotsToSetupPose(); }
     else if (p.action === 'mix') {
       if (!p.from || !p.to || !data.animations.some(a => a.name === p.from) || !data.animations.some(a => a.name === p.to)) throw new Error('Valid from/to animations are required for mix.');

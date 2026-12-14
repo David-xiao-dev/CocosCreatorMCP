@@ -17,7 +17,7 @@ ${entry}
 
 ## Downloads
 
-- **extension.zip (recommended)**: complete extension with the MCP service and pinned JS dependencies. Extract cocos-codex-bridge into your game's extensions directory, enable in Creator 3.8.8 and copy the client configuration from the control panel. No separate Node/npm/server installation or manual server startup. Uses the installed Creator runtime; first-time AI client configuration is still required. This is not a Creator Store installer.
+- **extension.zip (recommended)**: complete extension with the MCP service and pinned JS dependencies. Extract cocos-creator-mcp into your game's extensions directory, enable in Creator 3.8.8 and copy the client configuration from the control panel. No separate Node/npm/server installation or manual server startup. Uses the installed Creator runtime; first-time AI client configuration is still required. This is not a Creator Store installer.
 - **source.zip / source.tar.gz**: source distributions for developers; require Node.js 22+, npm ci and the source project installation command. GitHub's automatic Source code archives are also developer source snapshots, not the complete extension ZIP.
 - **SHA256SUMS.txt** and **manifest.json**: archive checksums and file lists.
 - **release-check.json**: packaging verification from this build.

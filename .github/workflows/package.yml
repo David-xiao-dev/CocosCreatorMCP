@@ -50,4 +50,4 @@ jobs:
           echo 'Download **complete-extension-and-release-files** from the Artifacts section for this run, then extract the outer artifact ZIP.' >> "$GITHUB_STEP_SUMMARY"
           echo 'The inner **cocos-creator-mcp-*-extension.zip** is the complete user installation package.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Upload the inner ZIP and its checksum to a GitHub Release for public distribution. Do not upload the outer artifact ZIP as the extension.' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Users extract cocos-codex-bridge into their project extensions folder, enable it in Creator 3.8.8, and copy the AI client configuration from the panel.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Users extract cocos-creator-mcp into their project extensions folder, enable it in Creator 3.8.8, and copy the AI client configuration from the panel.' >> "$GITHUB_STEP_SUMMARY"

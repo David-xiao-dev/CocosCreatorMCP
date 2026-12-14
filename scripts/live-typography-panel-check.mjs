@@ -28,7 +28,7 @@ async function action(selector,expected){await click(selector);await waitFor(`!r
 try{
  assert.equal(path.resolve((await call('status')).project),project);assert.equal((await call('scene.tree')).name,'MCP_TypographyDemo');
  assert.equal(await call('editor.request',{package:'scene',message:'query-dirty',args:[]}),false);
- await call('editor.panel',{name:'cocos-codex-bridge'});
+ await call('editor.panel',{name:'cocos-creator-mcp'});
  for(const w of (await call('editor.windows')).filter(w=>w.visible&&!w.minimized)){windowId=w.id;if(await dom('!!root.querySelector("#typography")'))break;windowId=undefined;}
  assert.ok(windowId,'MCP panel window not found');await shot('initial');await click('[data-page="typography"]');
  await fill('#text-node','Canvas/TypographyDemo/SystemText');

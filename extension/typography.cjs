@@ -2,7 +2,7 @@
 const {resolveNode}=require('./development-model.cjs');
 const {textChanges,validateMeasurements}=require('./ui-model.cjs');
 function createTypography({request,dispatch}) {
-  const scene=(method,args)=>request('scene','execute-scene-script',{name:'cocos-codex-bridge',method,args});
+  const scene=(method,args)=>request('scene','execute-scene-script',{name:'cocos-creator-mcp',method,args});
   const hierarchy=()=>request('scene','query-node-tree');
   return {async dispatch(action,p) {
     if(action==='font.inspect') {

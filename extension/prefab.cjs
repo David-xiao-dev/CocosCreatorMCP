@@ -5,7 +5,7 @@ const { randomUUID } = require('crypto');
 const { resolveNode, indexTree } = require('./development-model.cjs');
 const { revision, assetUrl, serialized } = require('./prefab-model.cjs');
 function createPrefabs({ request, project }) {
-  const scene = (method, args) => request('scene', 'execute-scene-script', { name: 'cocos-codex-bridge', method, args });
+  const scene = (method, args) => request('scene', 'execute-scene-script', { name: 'cocos-creator-mcp', method, args });
   const tree = () => request('scene', 'query-node-tree');
   const resolve = async node => resolveNode(await tree(), node);
   async function info(asset) {

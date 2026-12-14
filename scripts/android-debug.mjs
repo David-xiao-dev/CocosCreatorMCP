@@ -1,0 +1,36 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BridgeClient } from '../src/client.mjs';
+import { contained, sha } from '../extension/resource-store.cjs';
+const [runId,projectArg,serial] = process.argv.slice(2);
+if(!/^[\da-f-]{36}$/.test(runId||'') || (serial && !/^[\w.:-]+$/.test(serial))) throw Error('Use android:debug -- runId [project] [deviceSerial]');
+const project = fs.realpathSync(projectArg || fileURLToPath(new URL('../test-project',import.meta.url)));
+const client = new BridgeClient(project);
+const state = (await client.call('build.status',{runId})).result;
+if(state.platform!=='android' || state.state!=='success') throw Error('An exported Android project is required.');
+const cwd=contained(project,path.join(project,'build','cocos-mcp','android-'+runId,'proj'));
+const windows=process.platform==='win32';
+execFileSync(windows?'cmd.exe':'gradle', [...(windows?['/d','/c','gradle.bat']:[]),'assembleDebug','--no-daemon','--max-workers=4','--console=plain'],{cwd,stdio:'inherit',timeout:1800000});
+const dir=contained(cwd,path.join(cwd,'build','CocosMCP','outputs','apk','debug'));
+const packages=fs.readdirSync(dir).filter(f=>f.endsWith('.apk'));
+if(packages.length!==1) throw Error('Expected one debug APK.');
+const apk=contained(dir,path.join(dir,packages[0]));
+const data=fs.readFileSync(apk);
+if(data.readUInt32LE()!==0x04034b50) throw Error('Invalid APK header.');
+const report={apk,bytes:data.length,sha256:sha(data),deviceChecked:false};
+if(serial) {
+  const adb=(...args)=>execFileSync('adb',['-s',serial,...args],{encoding:'utf8',timeout:120000}).trim();
+  if(adb('get-state')!=='device') throw Error('Device unavailable.');
+  const metadata=JSON.parse(fs.readFileSync(contained(dir,path.join(dir,'output-metadata.json')),'utf8'));
+  const id=metadata.applicationId;
+  if(!/^[A-Za-z]\w*(\.[A-Za-z]\w*)+$/.test(id)) throw Error('Invalid Android application ID.');
+  if(!adb('install',apk).includes('Success')) throw Error('Installation failed. Existing apps are preserved.');
+  adb('shell','monkey','-p',id,'-c','android.intent.category.LAUNCHER','1');
+  await new Promise(resolve=>setTimeout(resolve,5000));
+  const pid=adb('shell','pidof',id);
+  if(!pid) throw Error('Application process missing after startup.');
+  Object.assign(report,{deviceChecked:true,applicationId:id,pid,scope:'Process alive after 5s only'});
+}
+console.log(JSON.stringify(report,null,2));

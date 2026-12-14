@@ -123,13 +123,13 @@ function summary(value, depth = 0) {
   const entries = Object.entries(value);
   return Object.fromEntries([...entries.slice(0, 30).map(([key, item]) => [key, summary(item, depth + 1)]), ...(entries.length > 30 ? [['__summary', { truncated: true, totalKeys: entries.length }]] : [])]);
 }
-async function execute(steps, { catalog, dispatch, check = () => {}, progress = () => {}, dryRun = false }) {
+async function execute(steps, { catalog, dispatch, check = () => {}, progress = () => {}, dryRun = false, prior = new Map(), checkpoint }) {
   const plan = preflight(steps, catalog);
-  for (const item of plan) check(item.op);
+  for (const item of steps.slice(prior.size)) check(item.op, item.params);
   if (dryRun) return { ok: true, dryRun: true, plan, note: 'Schema/reference validation only. Runtime state, permissions and reference value types are checked at execution; no edits made.' };
-  const results = new Map();
+  const results = new Map(prior);
   const completed = [];
-  for (const step of steps) {
+  for (const step of steps.slice(prior.size)) {
     try {
       check(step.op);
       const operation = catalog.find(op => op.action === step.op);
@@ -145,7 +145,11 @@ async function execute(steps, { catalog, dispatch, check = () => {}, progress = 
       progress({ id: step.id, op: step.op, state: 'completed' });
     } catch (error) {
       progress({ id: step.id, op: step.op, state: 'failed', error: error.message });
-      return { ok: false, atomic: false, completed: completed.length, steps: completed, failed: { id: step.id, op: step.op, error: error.message }, skipped: steps.slice(completed.length + 1).map(s => s.id), recovery: 'Earlier steps remain applied. Inspect the scene before continuing; do not replay the entire batch.' };
+      const failed = { id: step.id, op: step.op, error: error.message };
+      let resumeId;
+      try { resumeId = await checkpoint?.(steps, results); }
+      catch { /* Preserve original failure even if the editor is unavailable. */ }
+      return { ok: false, atomic: false, completed: completed.length, steps: completed, failed, resumeId, skipped: steps.slice(results.size + 1).map(s => s.id), recovery: 'Earlier steps remain applied. Inspect partial effects of the failed step before using workflow.resume.' };
     }
   }
   return { ok: true, atomic: false, completed: completed.length, steps: completed };

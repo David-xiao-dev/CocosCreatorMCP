@@ -88,7 +88,7 @@ try {
   const event = await observe('component.properties', { node: `${base}/PlayButton`, component: 'cc.Button', names: ['clickEvents'] });
   if (event.properties.clickEvents.value.length !== 1 || event.properties.clickEvents.value[0].handler !== 'onPlay') throw new Error('Event did not survive scene reopen.');
   pass('script, typed references and events persist after save and scene reopen');
-  await request('cocos-codex-bridge', 'locate-ui', built.root);
+  await request('cocos-creator-mcp', 'locate-ui', built.root);
   const window = (await observe('editor.windows')).find(w => w.url.includes('/windows/main.html'));
   const shot = await observe('editor.screenshot', { windowId: window.id, maxWidth: 1600 }).catch(() => null);
   if (shot?.data) await fs.writeFile(path.join(root, 'artifacts', 'interactive-demo-editor.png'), Buffer.from(shot.data, 'base64'));

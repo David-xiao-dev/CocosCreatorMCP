@@ -61,7 +61,7 @@ try {
   const validation = await observe('scene.validate'); assert.equal(validation.rules.length, 2);
   assert.ok((await observe('knowledge.query', { query: 'UI' })).results.length);
   pass('bounded structural validation and searchable knowledge');
-  await run([{ id: 'panel', op: 'editor.panel', params: { name: 'cocos-codex-bridge' } }]);
+  await run([{ id: 'panel', op: 'editor.panel', params: { name: 'cocos-creator-mcp' } }]);
   pass('Creator control panel opens through native panel API');
   passed = true;
 } finally {

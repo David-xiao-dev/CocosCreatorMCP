@@ -12,7 +12,7 @@ const pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'
 const bridge = new BridgeClient(project, { timeout: 10000 });
 const script = async (code, args = {}) => (await bridge.call('editor.script', { context: 'main', code, args })).result;
 const before = await script('return {dirty:await Editor.Message.request("scene","query-dirty"),tree:await Editor.Message.request("scene","query-node-tree")};');
-const directory = path.join(project, 'extensions/cocos-codex-bridge');
+const directory = path.join(project, 'extensions/cocos-creator-mcp');
 const backupRoot = path.join(root, 'artifacts/extension-install-backups');
 await fs.mkdir(backupRoot, { recursive: true });
 const staging = await fs.mkdtemp(path.join(backupRoot, 'stage-'));
@@ -43,14 +43,14 @@ setTimeout(async () => {
     } catch(restore) { await fs.writeFile(args.report,JSON.stringify({reloaded:false,error:error.message,restoreError:restore.message})); }
   }
 },250);
-return {scheduled:true};`, { directory, backup, extracted: path.join(staging, 'cocos-codex-bridge'), report: reportFile });
+return {scheduled:true};`, { directory, backup, extracted: path.join(staging, 'cocos-creator-mcp'), report: reportFile });
 let reload;
 for (let i = 0; i < 60; i++) {
   try { reload = JSON.parse(await fs.readFile(reportFile, 'utf8')); break; } catch (error) { if (error.code !== 'ENOENT') throw error; }
   await new Promise(resolve => setTimeout(resolve, 500));
 }
 assert.ok(reload?.reloaded, JSON.stringify(reload || { error: 'Extension reload timed out', backup }));
-const dashboard = (await bridge.call('editor.request', { package: 'cocos-codex-bridge', message: 'dashboard' })).result;
+const dashboard = (await bridge.call('editor.request', { package: 'cocos-creator-mcp', message: 'dashboard' })).result;
 assert.equal(dashboard.installationReady, true); assert.equal(dashboard.installationMode, 'complete-extension');
 assert.equal(dashboard.mcpVersion, pkg.version);
 assert.equal(dashboard.config.mcpServers.cocos_creator.env.ELECTRON_RUN_AS_NODE, '1');

@@ -6,7 +6,7 @@ const { validate } = require('./workflow.cjs');
 const catalog = require('./operations.json');
 function createFeatures({ request, dispatch }) {
   const snapshots = new Map();
-  const scene = (method, args = []) => request('scene', 'execute-scene-script', { name: 'cocos-codex-bridge', method, args });
+  const scene = (method, args = []) => request('scene', 'execute-scene-script', { name: 'cocos-creator-mcp', method, args });
   const hierarchy = () => request('scene', 'query-node-tree');
   const snapshotScene = async () => scene('snapshot', [await hierarchy()]);
   async function set(uuid, property, value) {

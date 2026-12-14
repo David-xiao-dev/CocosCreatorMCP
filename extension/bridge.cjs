@@ -138,6 +138,10 @@ async function startBridge({ project, version, dispatch, controls = () => ({}) }
   }
   return {
     event, getStatus,
+    query(action, params) {
+      if (!IMMEDIATE.has(action)) throw new Error('Unknown immediate query.');
+      return perform(action, params);
+    },
     runLocal(action, params = {}) {
       const requestId = require('crypto').randomUUID();
       return new Promise((resolve, reject) => {

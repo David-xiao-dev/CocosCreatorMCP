@@ -9,7 +9,7 @@ const project = path.join(root, 'test-project');
 const client = new BridgeClient(project);
 const call = async (op, p = {}) => (await client.call(op, p)).result;
 const request = (message, args = []) => call('editor.request', { package: 'scene', message, args });
-const editor = (message, args = []) => call('editor.request', { package: 'cocos-codex-bridge', message, args });
+const editor = (message, args = []) => call('editor.request', { package: 'cocos-creator-mcp', message, args });
 const checks = [];
 const pass = name => { checks.push(name); console.log(`PASS ${name}`); };
 const url = `db://assets/MCP_UI_Regression_${randomUUID()}.scene`;

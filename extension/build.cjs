@@ -5,6 +5,24 @@ const http = require('http');
 const { randomUUID, createHash } = require('crypto');
 const { contained } = require('./resource-store.cjs');
 const terminal = new Set(['success', 'failure', 'cancel']);
+const targets = ['web-desktop','web-mobile','android','ios','wechatgame','bytedance-mini-game'];
+const web = platform => platform.startsWith('web-');
+const outputFor = (platform,id) => (web(platform)?'web':platform)+'-'+id;
+function validateOutput(platform,files) {
+  const has = pattern => files.some(f=>f.bytes>0 && pattern.test(f.path));
+  if (web(platform)) {
+    if (!has(/^index\.html$/) || !has(/\.js$/)) throw new Error('Missing Web entry point or scripts.');
+    return 'web';
+  }
+  if (platform==='android' || platform==='ios') {
+    const binary = platform==='android'?/\.(apk|aab)$/i:/\.ipa$/i;
+    if (has(binary)) return 'native-package';
+    if (has(/(?:^|\/)data\/main\.js$/) || has(/(?:^|\/)main\.js$/)) return 'native-resources';
+    throw new Error('No native package or compiled resources found.');
+  }
+  if (!has(/^game\.js$/) || !has(/^game\.json$/)) throw new Error('Missing mini-game entry point or configuration.');
+  return 'mini-game-project';
+}
 function hashFile(file) {
   const hash = createHash('sha256'), buffer = Buffer.alloc(1024 * 1024), fd = fs.openSync(file, 'r');
   try { let length; while ((length = fs.readSync(fd, buffer, 0, buffer.length, null))) hash.update(buffer.subarray(0, length)); }
@@ -19,7 +37,7 @@ function createBuild({ request, project, openPreview }) {
   function read(id) {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid build run id.');
     const run = JSON.parse(fs.readFileSync(path.join(base(), `${id}.json`), 'utf8'));
-    if (run.runId !== id || run.outputName !== `web-${id}` || !['web-desktop', 'web-mobile'].includes(run.platform)) throw new Error('Invalid build run manifest.');
+    if (run.runId !== id || !targets.includes(run.platform) || run.outputName !== outputFor(run.platform,id)) throw new Error('Invalid build run manifest.');
     return run;
   }
   async function status(runId) {
@@ -36,11 +54,15 @@ function createBuild({ request, project, openPreview }) {
     if (!state.terminal || state.state !== 'success') throw new Error(`Build is ${state.state}; successful terminal state required before artifact verification.`);
     if (!fs.existsSync(directory)) throw new Error('Creator reported success but output directory is missing.');
     contained(outputBase(), directory);
-    const files = []; let bytes = 0;
+    const files = [], skippedLinks=[]; let bytes = 0;
     function walk(dir) {
       for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
         const file = path.join(dir, item.name);
-        if (item.isSymbolicLink()) throw new Error('Build artifacts contain a symlink; inspect before serving.');
+        if (item.isSymbolicLink()) {
+          if (web(run.platform)) throw new Error('Build artifacts contain a symlink; inspect before serving.');
+          skippedLinks.push(path.relative(directory,file));
+          continue;
+        }
         if (item.isDirectory()) walk(file);
         else {
           if (files.length >= 20000) throw new Error('Artifact inventory exceeds 20000 files.');
@@ -50,11 +72,11 @@ function createBuild({ request, project, openPreview }) {
       }
     }
     walk(directory);
-    const index = files.find(f => f.path === 'index.html');
-    if (!index || !index.bytes || !files.some(f => /\.js$/.test(f.path))) throw new Error('Output is missing a nonempty index.html or JavaScript files.');
-    return { runId: run.runId, platform: run.platform, outputPath: directory, state: state.state, artifactVerified: true, files: files.slice(0, p.limit), fileCount: files.length, totalBytes: bytes, truncated: files.length > p.limit, hashes: !!p.hashes, scope: 'Native success + file inventory/entry point; run build.preview and runtime checks to prove startup/gameplay.' };
+    const kind = validateOutput(run.platform,files);
+    return { runId: run.runId, platform: run.platform, outputPath: directory, state: state.state, kind, skippedLinks, artifactVerified: true, deviceVerified:false, files: files.slice(0, p.limit), fileCount: files.length, totalBytes: bytes, truncated: files.length > p.limit, hashes: !!p.hashes, scope: 'File inventory and entry points only. Native resources require separate compilation and signing.' };
   }
   async function serve(runId) {
+    if (!web(read(runId).platform)) throw new Error('Only Web output can be served.');
     if (servers.has(runId)) return servers.get(runId).url;
     const data = await artifacts({ runId, hashes: false, limit: 1 }), directory = data.outputPath;
     const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.bin': 'application/octet-stream', '.ttf': 'font/ttf', '.ogg': 'audio/ogg' };
@@ -79,7 +101,7 @@ function createBuild({ request, project, openPreview }) {
   return { async dispose() { for (const item of servers.values()) { item.server.closeAllConnections?.(); item.server.close(); } servers.clear(); }, async dispatch(action, p) {
     if (action === 'build.platforms') {
       const config = await request('builder', 'query-platform-config');
-      return { platforms: config.order.map(id => ({ id, native: config.native.includes(id), dedicatedWorkflow: ['web-desktop', 'web-mobile'].includes(id) })), scope: 'Web dedicated workflow implemented; other installed platforms require their own SDK/toolchain acceptance.' };
+      return { platforms: config.order.map(id => ({ id, native: config.native.includes(id), dedicatedWorkflow: targets.includes(id), experimental:targets.includes(id)&&!web(id) })), scope: 'Installed plugins only. SDK and device availability require separate checks.' };
     }
     if (action === 'build.start') {
       if (await request('scene', 'query-dirty')) throw new Error('Save the current scene/prefab explicitly before building.');
@@ -93,13 +115,25 @@ function createBuild({ request, project, openPreview }) {
       }
       const start = p.startScene ? await request('asset-db', 'query-asset-info', p.startScene) : { uuid: scenes[0].uuid };
       if (!scenes.some(s => s.uuid === start?.uuid)) throw new Error('Start scene must be in the scene list.');
-      const runId = randomUUID(), outputName = `web-${runId}`;
+      if (!targets.includes(p.platform)) throw new Error('Unsupported build platform.');
+      if (!web(p.platform)) {
+        const config = await request('builder','query-platform-config');
+        if (!config.order.includes(p.platform)) throw new Error('Platform plugin not installed.');
+      }
+      const runId = randomUUID(), outputName = outputFor(p.platform,runId);
       const options = { platform: p.platform, taskName: `Cocos MCP ${runId}`, name: 'Cocos MCP Web', buildPath: 'project://build/cocos-mcp', outputName, scenes, startScene: start.uuid, debug: p.debug, sourceMaps: p.sourceMaps, md5Cache: false };
-      if (p.dryRun) return { dryRun: true, options, createsOutput: path.join(outputBase(), outputName) };
+      if (!web(p.platform)) {
+        options.name='CocosMCP';
+        const config={};
+        if (p.appid) config.appid=p.appid;
+        if (p.packageName) config.packageName=p.packageName;
+        options.packages={ [p.platform]:config };
+      }
+      if (p.dryRun) return { dryRun: true, options, createsOutput: path.join(outputBase(), outputName), scope:'Configuration only. No SDK or device test.' };
       const tasks = await request('builder', 'query-tasks-info');
       if ((tasks.list || []).some(t => ['waiting','processing'].includes(t.state))) throw new Error('Another Creator build is queued/running. Poll it before starting a new build.');
       save({ runId, outputName, platform: p.platform, createdAt: new Date().toISOString(), options });
-      try { await request('builder', 'add-task', options, false); }
+      try { if (await request('builder', 'add-task', options, false) === false) throw new Error('Creator rejected task.'); }
       catch (error) { throw new Error(`${error.message} Build submission uncertain; inspect build.status runId=${runId} before resubmitting.`); }
       return { ...await status(runId), accepted: true, note: 'Accepted is not finished. Poll status, verify artifacts, then launch and test the built game.' };
     }
@@ -130,4 +164,4 @@ function createBuild({ request, project, openPreview }) {
     throw new Error(`Unknown build operation: ${action}`);
   } };
 }
-module.exports = { createBuild };
+module.exports = { createBuild, validateOutput };

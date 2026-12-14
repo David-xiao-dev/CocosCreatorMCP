@@ -1,6 +1,6 @@
 {
   "name": "cocos-creator-mcp",
-  "version": "0.8.1",
+  "version": "1.4.0-alpha.4",
   "private": true,
   "type": "module",
   "description": "Source-available Cocos Creator editor control with compact MCP tools and native workflows",
@@ -27,6 +27,8 @@
     "install:extension": "node scripts/install.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:live": "node scripts/live-check.mjs",
+    "test:live:studio": "node scripts/live-studio-check.mjs",
+    "android:debug": "node scripts/android-debug.mjs",
     "test:live:v2": "node scripts/live-v2-check.mjs",
     "test:live:ui": "node scripts/live-ui-check.mjs",
     "demo:interactive": "node scripts/create-interactive-demo.mjs",

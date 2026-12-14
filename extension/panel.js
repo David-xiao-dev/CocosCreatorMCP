@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const call = (message, ...args) => Editor.Message.request('cocos-codex-bridge', message, ...args);
+const call = (message, ...args) => Editor.Message.request('cocos-creator-mcp', message, ...args);
 const tabs = ['overview', 'capabilities', 'templates', 'typography', 'uilayout', 'sceneview', 'prefabs', 'workflows', 'activity', 'settings'];
 exports.template = fs.readFileSync(path.join(__dirname, 'panel.html'), 'utf8');
 exports.style = fs.readFileSync(path.join(__dirname, 'panel.css'), 'utf8');

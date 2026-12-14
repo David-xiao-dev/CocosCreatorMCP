@@ -103,7 +103,7 @@ artifacts/releases/
 | 产物 | 结构与用途 |
 | --- | --- |
 | source.tar.gz / source.zip | 顶层 `package/`，完整源码；使用者解压后运行 npm ci |
-| extension.zip（推荐） | 顶层 `cocos-codex-bridge/`，包含 Creator 扩展、MCP 服务、锁定的 JS 依赖及其原始许可；解压到工程 extensions，启用后复制客户端配置 |
+| extension.zip（推荐） | 顶层 `cocos-creator-mcp/`，包含 Creator 扩展、MCP 服务、锁定的 JS 依赖及其原始许可；解压到工程 extensions，启用后复制客户端配置 |
 | `.sha256` / SHA256SUMS.txt | 校验二进制归档的 SHA-256 |
 | manifest.json | 当前版本、每个归档文件名/哈希/大小与源码文件清单 |
 | release-check.json | 本次验证结果；位于 artifacts/，单独上传 |

@@ -6,12 +6,44 @@ function tool(name, description, shape, action, readOnly = false, convert = valu
   operations.set(action, { name, action, description, schema: z.object(shape).strict(), readOnly, convert });
 }
 
+
+const resource = z.string().min(1).max(1000);
+const localUrl = z.string().startsWith('db://assets/').max(1000);
+const previewOnly = z.boolean().default(true);
+tool('ui_fix_layout','Move a direct Canvas child just enough to fit inside its Canvas with margin. Refuses Widget, parent Layout and oversized nodes. Preview first.',{
+  node:resource,margin:z.number().min(0).max(1000).default(0),dryRun:previewOnly
+},'ui.fixLayout');
+for (const [domain,types] of Object.entries({
+  render:['cc.MeshRenderer','cc.SkinnedMeshRenderer','cc.DirectionalLight','cc.SpotLight','cc.SphereLight','cc.Camera','cc.ParticleSystem'],
+  physics:['cc.RigidBody','cc.BoxCollider','cc.SphereCollider','cc.CapsuleCollider','cc.MeshCollider','cc.RigidBody2D','cc.BoxCollider2D','cc.CircleCollider2D','cc.PolygonCollider2D'],
+  audio:['cc.AudioSource']
+})) tool(domain+'_configure','Ensure a '+domain+' component and set typed properties. Use component.properties for fields and {$asset:url} for meshes, material arrays and clips. Missing component previews cannot check property types.',{
+  node:resource,component:z.enum(types),properties:jsonObject.default({}),dryRun:previewOnly
+},domain+'.configure');
+tool('workflow_resume','Resume a failed batch once within 5 minutes. Skips completed steps and preserves refs. Verify partial effects first. Supply corrected params for failedId if needed. Defaults to dryRun.', {
+  resumeId:z.string().uuid(), failedId:resource, params:jsonObject.optional(), dryRun:previewOnly
+},'workflow.resume');
+for (const op of ['undo','redo']) tool('editor_'+op,'Request one native scene '+op+' and compare serialized scene hashes. Inspect changed before continuing.',{},'editor.'+op);
+for (const op of ['create','saveAs']) tool('scene_'+op, (op==='create'?'Create empty scene using current environment.':'Save current in-memory scene as a new copy.')+' Refuses overwrite. Leaves current editor open. Use scene.open separately.',{
+  url:localUrl.endsWith('.scene'),dryRun:z.boolean().default(false)
+},'scene.'+op);
+tool('component_batch','Prevalidate typed edits, check previous values, verify final readback, restore earlier unchanged targets on failure. One entry per existing component. Non-atomic.',{
+  edits:z.array(z.object({node:resource,component:resource,properties:jsonObject}).strict()).min(1).max(30),dryRun:previewOnly
+},'component.batch');
 const vector = z.object({ x: z.number(), y: z.number(), z: z.number() }).strict();
 const prefabAsset = z.string().min(1);
 const prefabRevision = z.string().regex(/^[0-9a-f]{64}$/);
-const resource = z.string().min(1).max(1000);
 const revision = z.string().regex(/^[0-9a-f]{64}$/);
-const localUrl = z.string().startsWith('db://assets/').max(1000);
+tool('script_diagnose','Creator TypeScript single-file transpile diagnostics with positions. No project type checking.',{asset:resource},'script.diagnose',true);
+tool('script_fix','Insert unambiguous missing punctuation or apply unique literal replacements. Requires clean transpilation, SHA256, backup and source readback. Defaults to preview.',{
+  asset:resource,expectedRevision:revision,dryRun:previewOnly,replacements:z.array(z.object({find:resource,replace:z.string().max(10000)}).strict()).max(30).optional()
+},'script.fix');
+tool('asset_impact','Inspect native users including subassets and bounded string reference candidates. Computed paths may be missed.',{asset:resource},'asset.impact',true);
+tool('asset_quarantine','Move unused source to a reversible quarantine URL within assets. Requires clean reference scan. Does not permanently delete.',{asset:resource,expectedRevision:revision,dryRun:previewOnly},'asset.quarantine');
+tool('asset_migrate','Precheck project moves and reverse earlier verified moves on failure. Non-atomic. Review asset.impact for path references separately.',{
+  moves:z.array(z.object({asset:resource,url:localUrl,expectedRevision:revision}).strict()).min(1).max(20),dryRun:previewOnly
+},'asset.migrate');
+tool('prefab_nesting','Follow nested prefab assets and summarize instance overrides, mounted and removed objects.',{asset:resource,limit:z.number().int().min(1).max(50).default(15)},'prefab.nesting',true);
 const textComponent=z.enum(['cc.Label','cc.RichText']).default('cc.Label');
 const colorValue=z.object({r:z.number().int().min(0).max(255),g:z.number().int().min(0).max(255),b:z.number().int().min(0).max(255),a:z.number().int().min(0).max(255)}).strict();
 const viewTool=z.enum(['position','rotation','scale','rect']);
@@ -60,17 +92,39 @@ const clipPatch = z.object({name:clipSpec.shape.name.optional(),duration:clipSpe
 tool('animation_edit', 'Edit a project .anim source with expectedRevision and backup. Metadata patch preserves tracks/events unless supplied; supplied arrays replace the entire track/event list. Native deserialize resolves asset refs, checks duration and reserializes. Model-imported clips are excluded. Restore with asset.restore.', {asset:resource,expectedRevision:revision,spec:clipPatch,dryRun:z.boolean().default(false)}, 'animation.edit');
 tool('animation_inspect', 'Read a project .anim source through engine deserialization: revision, tracks/channel counts, path and events. keys=true includes full key values; avoid it unless needed.', {asset:resource,keys:z.boolean().default(false)}, 'animation.inspect', true);
 tool('animation_sample', 'Evaluate native clip curves at a time without modifying scene nodes. Returns per-channel samples, not proof of target binding/gameplay. Use animation.control and runtime.inspect in the preview for runtime verification.', {asset:resource,time:z.number().min(0).max(86400)}, 'animation.sample', true);
-tool('animation_bind', 'Attach/reuse cc.Animation and bind an existing .anim, preserving existing clips. Optionally set default clip and playOnLoad. Native typed edits; save scene explicitly. This does not verify all animated target paths or business event handlers.', {node:resource,asset:resource,defaultClip:z.boolean().default(true),playOnLoad:z.boolean().default(true)}, 'animation.bind');
+tool('animation_bind', 'Attach/reuse Animation or SkeletalAnimation and bind an imported clip (including model subassets), preserving existing clips. Optionally set default clip and playOnLoad. Native typed edits; save scene explicitly. This does not verify all animated target paths or business event handlers.', {node:resource,asset:resource,skeletal:z.boolean().default(false),defaultClip:z.boolean().default(true),playOnLoad:z.boolean().default(true)}, 'animation.bind');
 const runtimeWindow = z.number().int().positive();
+const game = {windowId:runtimeWindow};
+const gameNode = {...game,node:resource};
+tool('runtime_tree','List actual running game nodes and component types by page.',{...game,offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(500).default(100)},'runtime.tree',true);
+tool('runtime_performance','Sample game FPS, current draw calls and available JS heap.',{...game,durationMs:z.number().int().min(100).max(5000).default(1000)},'runtime.performance',true);
+tool('ui_hit_test','Project the runtime UI center into preview DIP and test engine hits, viewport and likely blockers. Check business outcome separately.',gameNode,'ui.hitTest',true);
+tool('runtime_click_node','Click a runtime UI node center with real pointer input after hit testing.',gameNode,'runtime.clickNode');
+tool('runtime_drag','Drag from a runtime UI node to another visible node.',{...gameNode,to:resource,steps:z.number().int().min(2).max(60).default(12),durationMs:z.number().int().min(50).max(5000).default(500)},'runtime.drag');
+for(const op of ['assert','waitFor']) tool('runtime_'+op,'Assert a runtime.inspect field using JSON pointer (e.g. /active or /label). waitFor polls until matched or timeout.',{
+  ...gameNode,path:z.string().startsWith('/'),operator:z.enum(['equals','contains','gte','lte']).default('equals'),
+  expected:z.union([z.string(),z.boolean(),z.number(),z.null()]),...(op==='waitFor'?{timeoutMs:z.number().int().min(1).max(20000).default(5000)}:{})
+},'runtime.'+op,true);
+tool('ui_capture','Remember current game viewport pixels as a baseline in memory (last four). For PNG use editor.screenshot.',game,'ui.capture',true);
+tool('ui_compare','Compare game viewport to equal-size baseline. Returns changed pixel bounds and fraction.',{
+  ...game,baselineId:z.string().uuid(),tolerance:z.number().int().min(0).max(255).default(8),maxRatio:z.number().min(0).max(1).default(.01)
+},'ui.compare',true);
+tool('ui_adaptation_test','Resize preview, inspect UI visibility, hit targets and overflow, then restore size. May trigger game resize handlers.',{
+  ...game,sizeTolerance:z.number().int().min(0).max(4).default(0),nodes:z.array(resource).min(1).max(10),settleMs:z.number().int().min(50).max(2000).default(400),
+  sizes:z.array(z.object({width:z.number().int().min(240).max(2560),height:z.number().int().min(240).max(1800)}).strict()).min(1).max(8)
+},'ui.adaptationTest');
+tool('animation_graph','Inspect running AnimationController state, transition and blend weights. Optionally set a typed variable.',{
+  ...gameNode,layer:z.number().int().min(0).max(99).default(0),variable:resource.optional(),value:z.union([z.number(),z.boolean()]).optional()
+},'animation.graph');
 tool('runtime_inspect', 'Read actual game node state in an MCP-owned preview/build window: transforms, UI size/anchor, Label/RichText font bindings and actual shrink size, Animation states, Spine tracks/bones and retained adapter events. Requires engine ready; exact runtime path/UUID or unique name. Runtime UUIDs differ from editor UUIDs. Event subscriptions start when using control operations.', {windowId:runtimeWindow,node:resource,bones:z.array(z.string().max(150)).max(30).default([]),after:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(100).default(30)}, 'runtime.inspect', true);
 tool('animation_control', 'Control cc.Animation in an MCP-owned running game window: play/pause/resume/stop/crossFade/sample. Runtime only, never saves editor content. sample pauses chosen/default state, sets time and samples actual targets. Inspect afterward to verify.', {windowId:runtimeWindow,node:resource,action:z.enum(['play','pause','resume','stop','crossFade','sample']),clip:z.string().min(1).optional(),fade:z.number().min(0).max(60).default(0.3),time:z.number().min(0).max(86400).default(0)}, 'animation.control');
 tool('spine_inspect', 'Load imported sp.SkeletonData using installed engine runtime. Read runtime/source version compatibility, parse success, animations, skins, bones, slots/events and direct textures. Binary null compatibility is not a positive version check.', {asset:resource}, 'spine.inspect', true);
 tool('spine_configure', 'Attach/reuse sp.Skeleton and bind a parsed compatible imported skeleton, validated skin/animation, loop and timeScale via typed native properties. Save scene explicitly. Not a skeleton authoring/exporter tool.', {node:resource,asset:resource,skin:z.string().min(1).optional(),animation:z.string().min(1).optional(),loop:z.boolean().default(true),timeScale:z.number().min(0).max(100).default(1)}, 'spine.configure');
-tool('spine_control', 'Control actual Spine runtime in an MCP-owned preview/build: play/queue tracks, skin, mix, clear, pause/resume. Validates animation/skin names. Retains bounded per-track complete/custom event observations without replacing global gameplay listeners. Changes are runtime only.', {windowId:runtimeWindow,node:resource,action:z.enum(['play','queue','skin','mix','clear','pause','resume']),animation:z.string().min(1).optional(),skin:z.string().min(1).optional(),track:z.number().int().min(0).max(7).default(0),loop:z.boolean().default(true),delay:z.number().min(0).max(3600).default(0),from:z.string().min(1).optional(),to:z.string().min(1).optional(),duration:z.number().min(0).max(60).default(0.3)}, 'spine.control');
+tool('spine_control', 'Control actual Spine runtime in an MCP-owned preview/build: play/queue tracks, skin, mix, clear, pause/resume. Validates animation/skin names. Retains bounded per-track complete/custom event observations without replacing global gameplay listeners. Changes are runtime only.', {windowId:runtimeWindow,node:resource,action:z.enum(['play','queue','skin','attachment','mix','clear','pause','resume']),animation:z.string().min(1).optional(),skin:z.string().min(1).optional(),slot:resource.optional(),attachment:resource.nullable().optional(),track:z.number().int().min(0).max(7).default(0),loop:z.boolean().default(true),delay:z.number().min(0).max(3600).default(0),from:z.string().min(1).optional(),to:z.string().min(1).optional(),duration:z.number().min(0).max(60).default(0.3)}, 'spine.control');
 tool('build_platforms', 'List installed Creator build platforms. Dedicated validated task/artifact/preview workflow currently targets Web desktop/mobile; native platforms still require SDK/toolchain-specific acceptance.', {}, 'build.platforms', true);
-tool('build_start', 'Queue a native Web build of explicit saved project scenes. Requires clean editor and no running build. Uses unique output under project build/cocos-mcp; returns durable runId, not completion. Poll status, inspect logs/artifacts and launch built game. dryRun validates inputs only.', {platform:z.enum(['web-desktop','web-mobile']).default('web-desktop'),scenes:z.array(resource).min(1).max(100),startScene:resource.optional(),debug:z.boolean().default(true),sourceMaps:z.boolean().default(false),dryRun:z.boolean().default(false)}, 'build.start');
+tool('build_start', 'Queue a build (non-Web experimental, export only, no signing/deploy) of explicit saved project scenes. Requires clean editor and no running build. Uses unique output under project build/cocos-mcp; returns durable runId, not completion. Poll status, inspect logs/artifacts and launch built game. dryRun validates inputs only.', {platform:z.enum(['web-desktop','web-mobile','android','ios','wechatgame','bytedance-mini-game']).default('web-desktop'),appid:z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),packageName:z.string().regex(/^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$/).optional(),scenes:z.array(resource).min(1).max(100),startScene:resource.optional(),debug:z.boolean().default(true),sourceMaps:z.boolean().default(false),dryRun:z.boolean().default(false)}, 'build.start');
 tool('build_status', 'Read an owned build run by persistent runId and correlate unique native task. Reports native waiting/processing/success/failure/cancel, progress and bounded message. Unknown is not success; accepted/start is not completion.', {runId:z.string().uuid()}, 'build.status', true);
-tool('build_artifacts', 'Require native terminal success, inventory owned Web output and verify nonempty index/JS. Optional per-file SHA256; bounded result. Files existing alone are not gameplay verification; use build.preview and runtime checks.', {runId:z.string().uuid(),hashes:z.boolean().default(false),limit:z.number().int().min(1).max(500).default(30)}, 'build.artifacts', true);
+tool('build_artifacts', 'Require native terminal success, classify Web, mini-game, native resources or packages and inventory the output. Optional per-file SHA256; bounded result. Files existing alone are not gameplay verification; use build.preview and runtime checks.', {runId:z.string().uuid(),hashes:z.boolean().default(false),limit:z.number().int().min(1).max(500).default(30)}, 'build.artifacts', true);
 tool('build_logs', 'Read bounded native build log tail for an owned run. Last 128 KiB, optional substring filter and line limit. No arbitrary filesystem path access.', {runId:z.string().uuid(),filter:z.string().max(200).optional(),limit:z.number().int().min(1).max(200).default(40)}, 'build.logs', true);
 tool('build_preview', 'Verify successful owned build, serve only its artifacts on loopback and open in a sandboxed MCP game window. Reuses owned preview. Loaded does not prove game-ready; inspect runtime, console and screenshot. Server stops on extension unload or build.stopServer.', {runId:z.string().uuid(),width:z.number().int().min(480).max(2560).default(1100),height:z.number().int().min(480).max(1600).default(800),testEvidence:z.boolean().default(false)}, 'build.preview');
 tool('build_stop_server', 'Stop only this owned build static server. Preserve build files/native task; preview window can be closed separately.', {runId:z.string().uuid()}, 'build.stopServer');

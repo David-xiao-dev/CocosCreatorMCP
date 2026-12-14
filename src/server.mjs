@@ -11,10 +11,12 @@ const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? undef
 const client = new BridgeClient(arg('--project') || process.env.COCOS_PROJECT_PATH);
 const profile = arg('--tools') || 'compact';
 if (!['compact', 'legacy'].includes(profile)) throw new Error('--tools must be compact or legacy.');
+function createServer() {
+const scenePolicy = "Check status controls.sceneFirst before editing. When enabled, author ALL UI as persistent editable Creator scene or prefab nodes. Never generate pages from code, including via external file tools. Scripts may bind existing nodes and game logic. Save and inspect the scene. ";
 const server = new McpServer({ name: 'cocos-creator', version }, {
-  instructions: profile === 'compact'
+  instructions: scenePolicy + (profile === 'compact'
     ? 'Control the configured Creator 3.8.8 project. Start cocos_status, then cocos_catalog to discover operations and request schemas only for the operations needed. Use cocos_execute for sequential batches with result references {$ref:"stepId#/path"}; never invent op names. cocos_observe is read-only and returns images for editor.screenshot. Prefer native operations; inspect properties before writing. Batches stop on failure and are not atomic. Schema dryRun is not runtime verification. Verify state before saving. After a timeout inspect operation.status with the returned requestId; never replay writes blindly. Scene snapshots are bounded structural comparisons, not backups. UI coordinates are content DIP; OS dialogs/external apps are outside this bridge.'
-    : 'Creator 3.8.8 legacy profile. Start editor_status. Inspect before editing and save explicitly. After timeout check editor_operation_status before retry. Generic scripts have full local editor privileges. UI input requires readback verification.',
+    : 'Creator 3.8.8 legacy profile. Start editor_status. Inspect before editing and save explicitly. After timeout check editor_operation_status before retry. Generic scripts have full local editor privileges. UI input requires readback verification.'),
 });
 const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
@@ -70,4 +72,12 @@ if (profile === 'legacy') {
     return result(output);
   });
 }
-await server.connect(new StdioServerTransport());
+return server;
+}
+
+if (arg('--local-http')) {
+  const { serve } = await import('./http.mjs');
+  await serve(createServer, Number(arg('--local-http')));
+} else {
+  await createServer().connect(new StdioServerTransport());
+}

@@ -1,7 +1,7 @@
 'use strict';
 const { resolveNode, encode, decode, editableKey, equal } = require('./development-model.cjs');
 function createDevelopment({ request }) {
-  const scene = (method, args) => request('scene', 'execute-scene-script', { name: 'cocos-codex-bridge', method, args });
+  const scene = (method, args) => request('scene', 'execute-scene-script', { name: 'cocos-creator-mcp', method, args });
   const tree = () => request('scene', 'query-node-tree');
   const resolve = async target => resolveNode(await tree(), target);
   async function component(target, type) {

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 // Build on the maintainer/CI machine. Users never run npm for a complete ZIP.
 export async function extensionRuntime(root, destination) {
   await fs.mkdir(destination, { recursive: true });
-  for (const file of ['package.json', 'package-lock.json', 'LICENSE', 'src/server.mjs', 'src/client.mjs', 'src/operations.mjs', 'scripts/generate-catalog.mjs', 'extension/workflow.cjs']) {
+  for (const file of ['package.json', 'package-lock.json', 'LICENSE', 'src/server.mjs', 'src/http.mjs', 'src/client.mjs', 'src/operations.mjs', 'scripts/generate-catalog.mjs', 'extension/workflow.cjs']) {
     await fs.mkdir(path.dirname(path.join(destination, file)), { recursive: true });
     await fs.copyFile(path.join(root, file), path.join(destination, file));
   }

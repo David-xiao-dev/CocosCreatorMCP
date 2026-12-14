@@ -80,7 +80,11 @@ async function spineRead(cc, uuid) {
   const compatible = version ? cc.sp.isJsonCompatible(json) : null;
   if (compatible === false) return { uuid, runtimeVersion: cc.sp.SPINE_VERSION, sourceVersion: version, compatible: false, loaded: false, animations: [], skins: [], bones: [], slots: [], textures: [] };
   const runtime = asset.getRuntimeData(true);
-  return { uuid, runtimeVersion: cc.sp.SPINE_VERSION, sourceVersion: version, compatible, loaded: !!runtime, binary: !version,
+  const sourceVersion = version || runtime?.version || null;
+  const versionPair = v => typeof v === 'string' && v.match(/^\d+\.\d+/)?.[0];
+  const engineVersion = versionPair(cc.sp.SPINE_VERSION);
+  const binaryMatch = engineVersion && versionPair(sourceVersion) ? engineVersion === versionPair(sourceVersion) : null;
+  return { uuid, runtimeVersion: cc.sp.SPINE_VERSION, sourceVersion, compatible: compatible ?? binaryMatch, loaded: !!runtime, binary: !version,
     animations: runtime?.animations?.map(a => ({ name: a.name, duration: a.duration })) || [], skins: runtime?.skins?.map(s => s.name) || [],
     bones: runtime?.bones?.map(b => b.name) || [], slots: runtime?.slots?.map(s => s.name) || [], events: runtime?.events?.map(e => e.name) || [],
     textures: asset.textures.map((t, i) => ({ name: asset.textureNames[i], uuid: t?._uuid || null, width: t?.width, height: t?.height })),

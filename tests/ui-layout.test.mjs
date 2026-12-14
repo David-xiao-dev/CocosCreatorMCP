@@ -5,7 +5,7 @@ const require = createRequire(import.meta.url);
 const { createUILayout } = require('../extension/ui-layout.cjs');
 
 const enums = list => list.map((name, value) => ({ name, value }));
-function fixture() {
+function fixture(failPatch=false) {
   const components = new Map();
   const calls = [];
   const defs = {
@@ -36,6 +36,7 @@ function fixture() {
       return { removed: p.uuid };
     }
     if (action === 'component.patch') {
+      if (failPatch) throw new Error('injected type failure');
       const values = [...components.values()].find(value => value.uuid === p.component);
       if (!values) throw new Error('component missing');
       if (p.dryRun) return { node, component: p.component, type: 'cc.Mask', dryRun: true, properties: p.properties };
@@ -78,4 +79,32 @@ test('ui.layout dryRun and removal never claim a missing or invalid component ed
   assert.equal(removed.removed, true);
   const absent = await view.dispatch('ui.layout', { action: 'inspect', node: 'Panel', component: 'mask' });
   assert.equal(absent.present, false);
+});
+
+test('layout removal preview never writes, invalid missing fields never create', async () => {
+  const {view,components,calls}=fixture();
+  const run=p=>view.dispatch('ui.layout',{node:'Panel',component:'mask',...p});
+  await assert.rejects(run({action:'configure',properties:{type:'BAD'}}),/unsupported/);
+  assert.equal(components.size,0);
+  await run({action:'ensure'});
+  assert.equal((await run({action:'remove',dryRun:true})).wouldRemove,true);
+  assert.equal(components.size,1);
+  assert.ok(!calls.some(([op])=>op==='component.remove'));
+});
+
+test('failed configuration removes only the newly attached layout component',async()=>{
+  const {view,components}=fixture(true);
+  const configure=()=>view.dispatch('ui.layout',{node:'Panel',component:'mask',action:'configure',properties:{inverted:true}});
+  await assert.rejects(configure(),/Newly added component removed/);
+  assert.equal(components.size,0);
+  await view.dispatch('ui.layout',{node:'Panel',component:'mask',action:'ensure'});
+  await assert.rejects(configure(),/type failure/);
+  assert.equal(components.size,1);
+});
+
+test('missing nodes and multiple components are not silently treated as absent',async()=>{
+  for(const message of ['Node not found','Expected one cc.Mask component on Panel; found 2.']) {
+    const view=createUILayout({dispatch:async()=>{throw Error(message)}});
+    await assert.rejects(view.dispatch('ui.layout',{action:'inspect',node:'Panel',component:'mask'}),{message});
+  }
 });

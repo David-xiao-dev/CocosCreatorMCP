@@ -47,11 +47,11 @@ try{
       for (const directory of directories) await fs.mkdir(directory, { recursive: true });
       const entries = [...zipped];
       for (let i = 0; i < entries.length; i += 32) await Promise.all(entries.slice(i, i + 32).map(([name, data]) => fs.writeFile(path.join(unpack, name), data)));
-      const offline = await checkExtension(path.join(unpack, 'cocos-codex-bridge'));
+      const offline = await checkExtension(path.join(unpack, 'cocos-creator-mcp'));
       checks.push(`complete extension: offline STDIO handshake, 4 tools, schemas, batching and image (${offline.runtime}, empty PATH)`);
       const args = process.argv.indexOf('--creator');
       if (args >= 0) {
-        const creator = await checkExtension(path.join(unpack, 'cocos-codex-bridge'), { executable: process.argv[args + 1], electron: true });
+        const creator = await checkExtension(path.join(unpack, 'cocos-creator-mcp'), { executable: process.argv[args + 1], electron: true });
         checks.push(`complete extension: offline STDIO handshake, 4 tools, schemas, batching and image (${creator.runtime}, empty PATH)`);
       }
     }

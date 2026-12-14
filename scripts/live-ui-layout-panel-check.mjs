@@ -16,7 +16,7 @@ async function dom(expression) {
 }
 const input = params => call('editor.input', { windowId, ...params });
 async function click(selector) {
-  const position = await dom(`(()=>{const e=root.querySelector(${JSON.stringify(selector)});if(!e)throw Error('Panel control not found');const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),disabled:e.disabled};})()`);
+  const position = await dom(`(()=>{const e=root.querySelector(${JSON.stringify(selector)});if(!e)throw Error('Panel control not found');e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),disabled:e.disabled};})()`);
   assert.equal(position.disabled, false);
   await input({ events: [{ type: 'mouseDown', x: position.x, y: position.y, button: 'left' }, { type: 'mouseUp', x: position.x, y: position.y, button: 'left' }] });
 }
@@ -27,16 +27,21 @@ async function fill(selector, value) {
   assert.equal(await dom(`root.querySelector(${JSON.stringify(selector)}).value`), String(value));
 }
 try {
-  await call('editor.panel', { name: 'cocos-codex-bridge' });
+  await call('editor.panel', { name: 'cocos-creator-mcp' });
+  const until = Date.now()+8000;
+  while (!windowId && Date.now()<until) {
+  await new Promise(resolve=>setTimeout(resolve,200));
   for (const w of (await call('editor.windows')).filter(w => w.visible && !w.minimized)) {
     windowId = w.id;
     if (await dom('!!root.querySelector("#uilayout")')) break;
     windowId = undefined;
   }
+  }
   assert.ok(windowId, 'MCP panel window not found');
   await click('[data-page="uilayout"]');
-  await fill('#layout-node', 'Canvas/TypographyDemo');
-  await fill('#layout-properties', JSON.stringify({ type: 'VERTICAL', resizeMode: 'CHILDREN', spacingY: 8 }));
+  const target = (await call('scene.tree')).name==='MCP_InteractiveDemo'?'Canvas/InteractiveDemo/PlayButton':'Canvas/TypographyDemo';
+  await fill('#layout-node', target);
+  await fill('#layout-properties', JSON.stringify({ alignTop: true, top: 8 }));
   await click('[data-ui-layout="configure"][data-dry="true"]');
   const deadline = Date.now() + 10000;
   while (Date.now() < deadline && !(await dom('root.querySelector("#ui-layout-result").textContent.includes("wouldAdd")'))) await new Promise(resolve => setTimeout(resolve, 100));

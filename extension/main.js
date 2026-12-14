@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { startBridge } = require('./bridge.cjs');
 const workflow = require('./workflow.cjs');
+const { createStudio } = require('./studio.cjs');
 const catalog = require('./operations.json');
 const { createFeatures } = require('./features.cjs');
 const { createDevelopment } = require('./development.cjs');
@@ -16,17 +17,26 @@ const { createUILayout } = require('./ui-layout.cjs');
 const runtimeBrowser = require('./runtime-browser.cjs');
 const { connection } = require('./connection.cjs');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-let bridge;
+let bridge, httpService;
 const previewWindows = new Map();
+const previewTools = require('./preview-tools.cjs').createPreviewTools({ windows:previewWindows, dispatch, runtime:dispatch });
 const previewLogs = new Map();
 const previewOrigins = new Map();
-let settings = { paused: false, allowScripts: true };
+let settings = { paused: false, allowScripts: true, sceneFirst: true };
 const settingsFile = () => path.join(Editor.Project.path, 'local', 'cocos-mcp', 'settings.json');
-function check(action) {
+function check(action, params = {}) {
   if (action === 'workflow.execute') return;
   const op = catalog.find(item => item.action === action);
   if (settings.paused && !op?.readOnly) throw new Error('Editor writes are paused in the Cocos MCP control panel.');
   if (!settings.allowScripts && ['editor.script', 'editor.request'].includes(action)) throw new Error('Advanced script/message access is disabled in the Cocos MCP control panel.');
+  if (settings.sceneFirst) {
+    const codeAsset = /\.(?:[cm]?[jt]sx?|scene|prefab)\s*$/i;
+    const raw = ['editor.script','editor.request','script.fix'].includes(action);
+    const write = ['asset.write','asset.import','asset.copy','asset.move'].includes(action);
+    if (raw || (write && Object.values(params).some(v => typeof v === 'string' && codeAsset.test(v)))) {
+      throw new Error('所见即所得已启用。请用场景节点、UI 组件或预制体编辑页面，并保存场景。此模式限制通用脚本、消息和代码资产写入。');
+    }
+  }
 }
 const features = createFeatures({ request: (...args) => request(...args), dispatch: (...args) => dispatch(...args) });
 const development = createDevelopment({ request: (...args) => request(...args) });
@@ -39,6 +49,26 @@ const editorView = createEditorView({request:(...args)=>request(...args)});
 const uiLayout = createUILayout({dispatch:(...args)=>dispatch(...args)});
 
 const request = (pkg, message, ...args) => Editor.Message.request(pkg, message, ...args);
+const studio = createStudio({ request, dispatch, project: () => Editor.Project.path });
+const projectTools = require('./project-tools.cjs').createProjectTools({request,dispatch,project:()=>Editor.Project.path});
+const checkpoints = new Map();
+async function batch(p, prior = new Map()) {
+  return workflow.execute(p.steps, {
+    catalog, dispatch, check, dryRun: !!p.dryRun, prior,
+    progress: progress => bridge?.event('workflow.step', progress),
+    async checkpoint(steps, results) {
+      if (steps.some(s => s.op === 'workflow.resume')) return;
+      const scene = (await request('scene','query-node-tree'))?.uuid;
+      if (!scene) return;
+      const data = JSON.stringify({ steps, prior: [...results], scene });
+      if (Buffer.byteLength(data) > 2 * 1024 * 1024) return;
+      if (checkpoints.size >= 8) checkpoints.delete(checkpoints.keys().next().value);
+      const id = require('crypto').randomUUID();
+      checkpoints.set(id, { data, expires: Date.now() + 300000 });
+      return id;
+    },
+  });
+}
 const clean = value => value === undefined ? null : JSON.parse(JSON.stringify(value));
 
 function projectPath(relative) {
@@ -115,13 +145,16 @@ async function openPreviewUrl(url, p) {
 }
 
 async function dispatch(action, p) {
-  check(action);
+  check(action, p);
   const operation = catalog.find(op => op.action === action);
   if (operation) { p = workflow.defaults(operation.inputSchema, p || {}); workflow.validate(operation.inputSchema, p); }
-  if (['runtime.inspect', 'animation.control', 'spine.control'].includes(action)) {
+  if (['status', 'operation.status', 'events'].includes(action)) return bridge.query(action, p);
+  if (projectTools.actions.has(action)) return projectTools.run(action,p);
+  if (previewTools.actions.has(action)) return previewTools.run(action,p);
+  if (['runtime.inspect','runtime.tree','runtime.performance','animation.control','animation.graph','spine.control','ui.hitTest'].includes(action)) {
     const win = previewWindows.get(p.windowId);
     if (!win || win.isDestroyed()) throw new Error('Runtime operations require a dedicated MCP preview window.');
-    return win.webContents.executeJavaScript(`(${runtimeBrowser.toString()})(${JSON.stringify({ ...p, domain: action.split('.')[0] })})`);
+    return win.webContents.executeJavaScript(`(${runtimeBrowser.toString()})(${JSON.stringify({ ...p, op:action, domain: action.split('.')[0] })})`);
   }
   if (action.startsWith('build.')) return build.dispatch(action, p);
   if (['font.inspect','text.inspect','text.configure','ui.measure','ui.validate'].includes(action)) return typography.dispatch(action,p);
@@ -131,10 +164,23 @@ async function dispatch(action, p) {
   if (['asset.info', 'asset.graph', 'asset.import', 'asset.copy', 'asset.move', 'asset.reimport', 'asset.replace.plan', 'asset.replace.apply', 'asset.restore'].includes(action)) return resources.dispatch(action, p);
   if (action.startsWith('prefab.')) return prefabs.dispatch(action, p);
   if (['node.resolve', 'component.properties', 'component.patch', 'script.status', 'script.attach', 'button.events'].includes(action)) return development.dispatch(action, p);
-  if (action === 'workflow.execute') return workflow.execute(p.steps, {
-    catalog, dispatch, check, dryRun: !!p.dryRun,
-    progress: progress => bridge?.event('workflow.step', progress),
-  });
+  if (action === 'workflow.execute') return batch(p);
+  if (action === 'workflow.resume') {
+    const entry = checkpoints.get(p.resumeId);
+    if (!entry || Date.now() > entry.expires) throw new Error('Expired or unknown checkpoint.');
+    const { steps, prior, scene } = JSON.parse(entry.data);
+    if ((await request('scene','query-node-tree'))?.uuid !== scene) throw new Error('Scene changed since checkpoint.');
+    const failed = steps[prior.length];
+    if (failed.id !== p.failedId) throw new Error('Failed step ID mismatch.');
+    if (p.params) failed.params = p.params;
+    workflow.preflight(steps,catalog);
+    for (const step of steps.slice(prior.length)) check(step.op);
+    if (!p.dryRun) checkpoints.delete(p.resumeId);
+    const result = await batch({ steps, dryRun: p.dryRun }, new Map(prior));
+    if (!result.ok) throw new Error(JSON.stringify({ failed: result.failed, resumeId: result.resumeId }));
+    return { ...result, skippedCompleted: prior.length };
+  }
+  if (studio.actions.has(action)) return studio.run(action, p);
   if (['ui.build', 'ui.templates', 'scene.snapshot', 'scene.diff', 'scene.validate', 'knowledge.query'].includes(action)) return features.dispatch(action, p);
   switch (action) {
     case 'preview.open': {
@@ -185,20 +231,20 @@ async function dispatch(action, p) {
         ...(p.search ? { totalMatches: matches.length } : {}) };
     }
     case 'editor.request': {
-      if (p.package === 'cocos-codex-bridge' && p.message === 'workflow-action' && p.mode !== 'send') {
+      if (p.package === 'cocos-creator-mcp' && p.message === 'workflow-action' && p.mode !== 'send') {
         workflowPanelAction(p.args?.[0]);
         return dispatch(p.args[0], p.args[1]);
       }
-      if (p.package === 'cocos-codex-bridge' && p.message === 'prefab-action' && p.mode !== 'send') {
+      if (p.package === 'cocos-creator-mcp' && p.message === 'prefab-action' && p.mode !== 'send') {
         prefabPanelAction(p.args?.[0]);
         return dispatch(p.args[0], p.args[1]);
       }
       // A template invoked through MCP is already inside the bridge queue.
       // Do not enqueue another HTTP request behind the operation awaiting it.
-      if (p.package === 'cocos-codex-bridge' && p.message === 'run-template' && p.mode !== 'send') {
+      if (p.package === 'cocos-creator-mcp' && p.message === 'run-template' && p.mode !== 'send') {
         return runTemplate(p.args?.[0], p.args?.[1] ?? true, async (action, params) => ({ result: await dispatch(action, params) }));
       }
-      if (p.package === 'cocos-codex-bridge' && p.message === 'open-preview' && p.mode !== 'send') return dispatch('preview.open', {});
+      if (p.package === 'cocos-creator-mcp' && p.message === 'open-preview' && p.mode !== 'send') return dispatch('preview.open', {});
       if (p.mode === 'send') {
         Editor.Message.send(p.package, p.message, ...(p.args || []));
         return { sent: true, completed: false };
@@ -206,7 +252,7 @@ async function dispatch(action, p) {
       return clean(await request(p.package, p.message, ...(p.args || [])));
     }
     case 'editor.script': {
-      if (p.context === 'scene') return request('scene', 'execute-scene-script', { name: 'cocos-codex-bridge', method: 'execute', args: [p.code, p.args || {}] });
+      if (p.context === 'scene') return request('scene', 'execute-scene-script', { name: 'cocos-creator-mcp', method: 'execute', args: [p.code, p.args || {}] });
       return clean(await new AsyncFunction('Editor', 'require', 'args', p.code)(Editor, require, p.args || {}));
     }
     case 'scene.tree': return request('scene', 'query-node-tree', ...(p.uuid ? [p.uuid] : []));
@@ -214,7 +260,7 @@ async function dispatch(action, p) {
       if (await request('scene', 'query-dirty')) throw new Error('The current scene has unsaved edits. Save it explicitly before switching scenes.');
       const uuid = p.asset.startsWith('db://') ? await request('asset-db', 'query-uuid', p.asset) : p.asset;
       if (!uuid) throw new Error('Scene asset not found.');
-      await request('scene', 'open-scene', uuid);
+      if (await request('scene', 'open-scene', uuid) === false || await request('scene', 'query-current-scene') !== uuid) throw new Error('Scene open failed or was not confirmed.');
       return { opened: uuid };
     }
     case 'scene.save': {
@@ -235,7 +281,17 @@ async function dispatch(action, p) {
       if (!uuid) throw new Error('Creator did not create the node. Check the parent and asset UUID.');
       return uuid;
     }
-    case 'node.remove': await request('scene', 'remove-node', { uuid: p.uuids }); return { removed: p.uuids };
+    case 'node.remove': {
+      const tree = await request('scene', 'query-node-tree');
+      const { resolveNode, indexTree } = require('./development-model.cjs');
+      for (const id of p.uuids) {
+        if (id === tree?.uuid || resolveNode(tree, id).uuid !== id) throw new Error('Expected a project node UUID.');
+      }
+      const result = await request('scene', 'remove-node', { uuid: p.uuids });
+      const after = await request('scene', 'query-node-tree');
+      if (result === false || !after?.uuid || after.uuid !== tree.uuid || indexTree(after).some(n => p.uuids.includes(n.uuid))) throw new Error('Node deletion rejected or unverified. Inspect the hierarchy.');
+      return { removed: p.uuids, verified: true };
+    }
     case 'node.duplicate': return request('scene', 'duplicate-node', p.uuids);
     case 'node.reparent': return request('scene', 'set-parent', { parent: p.parent, uuids: p.uuids, keepWorldTransform: p.keepWorldTransform });
     case 'property.set': {
@@ -251,26 +307,43 @@ async function dispatch(action, p) {
         targetPath = `__comps__.${index}.${p.path}`;
       }
       const recording = await request('scene', 'begin-recording', targetUuid);
+      let verified = false;
       try {
         const result = await request('scene', 'set-property', { uuid: targetUuid, path: targetPath, dump: p.dump, record: false });
         if (result === false) throw new Error('Creator rejected the property edit. Re-query the object and use its property dump.');
+        if (!p.path.includes('.') && Object.hasOwn(p.dump,'value')) {
+          const {decode,equal} = require('./development-model.cjs');
+          const state = targetUuid === p.uuid ? await request('scene','query-node',targetUuid) : (await request('scene','query-component',p.uuid))?.value;
+          const observed=state?.[p.path];
+          if (!observed || !equal(decode(observed),decode(p.dump))) throw new Error('Property readback mismatch. Inspect '+p.path+' before retrying.');
+          verified = true;
+        }
         await request('scene', 'end-recording', recording);
       } catch (error) {
         await request('scene', 'cancel-recording', recording);
         throw error;
       }
-      return { applied: true, uuid: p.uuid, path: p.path };
+      return { applied: true, uuid: p.uuid, path: p.path, verified };
     }
     case 'component.add': {
-      if (!await request('scene', 'query-node', p.uuid)) throw new Error('Target node does not exist.');
-      await request('scene', 'create-component', p);
+      const before = await request('scene', 'query-node', p.uuid);
+      if (!before) throw new Error('Target node does not exist.');
+      const existing = new Set(before.__comps__?.map(c=>c.value?.uuid?.value));
+      if (await request('scene', 'create-component', p) === false) throw new Error('Creator rejected component creation.');
       const node = await request('scene', 'query-node', p.uuid);
-      if (!node?.__comps__?.some(component => component.type === p.component || component.cid === p.component)) {
+      if (!node?.__comps__?.some(component => (component.type === p.component || component.cid === p.component) && component.value?.uuid?.value && !existing.has(component.value.uuid.value))) {
         throw new Error('Component was not found after creation. Inspect editor_logs and the registered component class name.');
       }
       return node;
     }
-    case 'component.remove': await request('scene', 'remove-component', p); return { removed: p.uuid };
+    case 'component.remove': {
+      const owner = (await request('scene', 'query-component', p.uuid))?.value?.node?.value?.uuid;
+      if (!owner) throw new Error('Component owner not found.');
+      const result = await request('scene', 'remove-component', p);
+      const after = await request('scene', 'query-node', owner);
+      if (result === false || !Array.isArray(after?.__comps__) || after.__comps__.some(c => c.value?.uuid?.value === p.uuid)) throw new Error('Component deletion rejected or unverified. Inspect the owner.');
+      return { removed: p.uuid, verified: true };
+    }
     case 'selection': {
       if (p.uuids) {
         Editor.Selection.clear(p.type || 'node');
@@ -352,16 +425,19 @@ async function dispatch(action, p) {
 exports.load = async function () {
   try {
     const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
-    settings = { paused: saved.paused === true, allowScripts: saved.allowScripts !== false };
+    settings = { paused: saved.paused === true, allowScripts: saved.allowScripts !== false, sceneFirst: saved.sceneFirst !== false };
   } catch (error) { if (error.code !== 'ENOENT') console.warn('[Cocos MCP] Ignoring invalid settings:', error.message); }
   bridge = await startBridge({ project: Editor.Project.path, version: Editor.App.version, dispatch, controls: () => ({ ...settings }) });
+  httpService = require('./service.cjs').service(Editor.Project.path, connection({ directory: __dirname, project: Editor.Project.path }));
+  await httpService.load();
   console.log('[Cocos MCP] Local bridge ready for project:', Editor.Project.path);
 };
-exports.unload = async function () { await build.dispose(); for (const win of previewWindows.values()) if (!win.isDestroyed()) win.destroy(); previewWindows.clear(); previewLogs.clear(); previewOrigins.clear(); if (bridge) await bridge.close(); bridge = undefined; };
+exports.unload = async function () { await httpService?.close(); await build.dispose(); for (const win of previewWindows.values()) if (!win.isDestroyed()) win.destroy(); previewWindows.clear(); previewLogs.clear(); previewOrigins.clear(); if (bridge) await bridge.close(); bridge = undefined; };
 function prefabPanelAction(action) {
   if (!['selection', 'prefab.inspect', 'prefab.validate', 'prefab.create', 'prefab.open', 'prefab.save', 'prefab.close'].includes(action)) throw new Error('Unsupported prefab panel action.');
 }
 function workflowPanelAction(action) {
+  if (action === 'ui.layout') return;
   if (!['selection', 'font.inspect', 'text.inspect', 'text.configure', 'ui.measure', 'ui.validate', 'scene.view', 'reference.image', 'asset.info', 'asset.graph', 'animation.inspect', 'animation.sample', 'spine.inspect', 'build.platforms', 'build.start', 'build.status', 'build.logs', 'build.artifacts', 'build.preview', 'build.stopServer'].includes(action)) throw new Error('Unsupported workflow panel action.');
 }
 async function runTemplate(id, dryRun, run) {
@@ -385,7 +461,26 @@ exports.methods = {
   },
   async openPreview() { return bridge.runLocal('preview.open', {}); },
   showStatus() { console.log('[Cocos MCP]', bridge?.getStatus() || 'Not started'); },
-  openPanel() { return Editor.Panel.open('cocos-codex-bridge'); },
+  openPanel() { return Editor.Panel.open('cocos-creator-mcp'); },
+  async quickService(action, value) {
+    const setup = connection({ directory: __dirname, project: Editor.Project.path });
+    if (action === 'codex') {
+      if (!setup.ready) throw new Error(setup.error);
+      const dir = path.join(Editor.Project.path, '.codex');
+      fs.mkdirSync(dir, {recursive:true});
+      const target = path.join(dir, 'config.toml');
+      try { fs.writeFileSync(target, setup.toml, {flag:'wx'}); }
+      catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+        return fs.readFileSync(target,'utf8').trim() === setup.toml.trim() ? 'configured' : 'exists';
+      }
+      return 'configured';
+    }
+    if (action !== 'status') await httpService.control(action, value);
+    const { project, editorVersion, history } = bridge.dashboard();
+    return { project, editorVersion, paused:settings.paused, sceneFirst:settings.sceneFirst, http:httpService.status(), config:setup.config, toml:setup.toml, version:require('./package.json').version,
+      recent:history.slice(0,8).map(({queuedAt,action,state})=>({queuedAt,action,state})) };
+  },
   dashboard() {
     const setup = connection({ directory: __dirname, project: Editor.Project.path });
     return { ...bridge?.dashboard(), settings: { ...settings }, config: setup.config, toml: setup.toml, installationReady: setup.ready, installationMode: setup.mode, installationError: setup.error, mcpVersion: require('./package.json').version, catalog: catalog.map(({ inputSchema, ...op }) => op), templates: Object.entries(require('./templates.cjs')).map(([id, t]) => ({ id, title: t.title, description: t.description })) };
@@ -409,7 +504,7 @@ exports.methods = {
     return { selected: uuid, focused: true };
   },
   setSettings(next) {
-    if (!next || Object.keys(next).some(key => !['paused', 'allowScripts'].includes(key)) || Object.values(next).some(value => typeof value !== 'boolean')) throw new Error('Invalid settings.');
+    if (!next || Object.keys(next).some(key => !['paused', 'allowScripts','sceneFirst'].includes(key)) || Object.values(next).some(value => typeof value !== 'boolean')) throw new Error('Invalid settings.');
     settings = { ...settings, ...next };
     fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
     fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));

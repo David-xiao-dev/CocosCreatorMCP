@@ -98,7 +98,7 @@ function validateDryRun(type, properties) {
 async function findComponent(dispatch, node, type) {
   try { return await dispatch('component.properties', { node, component: type }); }
   catch (error) {
-    if (/found 0|not found|Expected one/i.test(error.message)) return null;
+    if (error.message.startsWith('Expected one ' + type + ' component on ') && /; found 0\.(?: Use its component UUID when multiple match\.)?$/.test(error.message)) return null;
     throw error;
   }
 }
@@ -118,6 +118,7 @@ function createUILayout({ dispatch }) {
         return { node: current.node, component: current.component, type, present: true, properties: compactProperties(current), supported: Object.keys(FIELDS[type]), verified: 'typed inspector readback' };
       }
       if (mode === 'remove') {
+        if (p.dryRun) return { node: p.node, component: type, dryRun: true, wouldRemove: !!current };
         if (!current) return { node: p.node, component: type, removed: false, present: false };
         await dispatch('component.remove', { uuid: current.component });
         const after = await findComponent(dispatch, p.node, type);
@@ -125,25 +126,44 @@ function createUILayout({ dispatch }) {
         return { node: current.node, component: type, removed: true, verified: 'component absence readback', saved: false };
       }
       const mustEnsure = mode === 'ensure' || p.ensure !== false;
+      if (mode === 'configure' && !Object.keys(p.properties || {}).length) throw new Error('Supply at least one UI layout property for configure.');
       let added = false;
       let target = current;
       if (!target && mustEnsure) {
+        validateDryRun(type, p.properties || {});
+        const owner = (await dispatch('node.resolve', { target: p.node })).uuid;
+        const ref = type === 'cc.Widget' ? 'target' : type === 'cc.ScrollView' ? 'content' : null;
+        if (ref && p.properties?.[ref] != null) {
+          const value = nodeReference(p.properties[ref], ref);
+          await dispatch('node.resolve', { target: value.$node || value.uuid });
+        }
         if (p.dryRun) {
-          validateDryRun(type, p.properties || {});
           return { node: p.node, component: type, type, dryRun: true, wouldAdd: true, properties: p.properties || {}, note: 'Component is missing; semantic fields checked from the Creator 3.8.x contract. No edits made.' };
         }
-        await dispatch('component.add', { uuid: (await dispatch('node.resolve', { target: p.node })).uuid, component: type });
-        target = await findComponent(dispatch, p.node, type);
+        const created = await dispatch('component.add', { uuid: owner, component: type });
+        target = await findComponent(dispatch, owner, type);
+        if (created?.__comps__ && !created.__comps__.some(c => c.type === type && c.value?.uuid?.value === target?.component)) throw new Error('Component identity changed after creation. Inspect before continuing.');
         added = true;
       }
       if (!target) throw new Error(`${type} is not attached to ${p.node}; set ensure=true or use action=ensure.`);
-      const properties = semanticProperties(type, p.properties || {}, target);
-      if (mode === 'ensure' && !Object.keys(properties).length) return { node: target.node, component: target.component, type, ensured: true, added, properties: compactProperties(target), verified: 'typed inspector readback', saved: false };
-      if (!Object.keys(properties).length) throw new Error('Supply at least one UI layout property for configure.');
-      const result = await dispatch('component.patch', { node: target.node, component: target.component, properties, dryRun: !!p.dryRun });
-      if (p.dryRun) return { ...result, type, added, note: 'Semantic enums and node references checked; no edits made.' };
-      const after = await findComponent(dispatch, target.node, type);
-      return { ...result, node: target.node, component: target.component, type, added, properties: compactProperties(after), verified: 'typed inspector readback', saved: false };
+      try {
+        const properties = semanticProperties(type, p.properties || {}, target);
+        if (mode === 'ensure' && !Object.keys(properties).length) return { node: target.node, component: target.component, type, ensured: true, added, properties: compactProperties(target), verified: 'typed inspector readback', saved: false };
+        const result = await dispatch('component.patch', { node: target.node, component: target.component, properties, dryRun: !!p.dryRun });
+        if (p.dryRun) return { ...result, type, added, note: 'Semantic enums and node references checked; no edits made.' };
+        const after = await findComponent(dispatch, target.node, type);
+        if (after?.component !== target.component) throw new Error('Component identity changed during layout configuration.');
+        return { ...result, node: target.node, component: target.component, type, added, properties: compactProperties(after), verified: 'typed inspector readback', saved: false };
+      } catch (error) {
+        if (!added) throw error;
+        try {
+          const current = await findComponent(dispatch, target.node, type);
+          if (current?.component !== target.component) throw new Error('component identity changed');
+          await dispatch('component.remove', { uuid: target.component });
+          if (await findComponent(dispatch, target.node, type)) throw new Error('component still present');
+        } catch (failure) { throw new Error(error.message + '. Cleanup incomplete: ' + failure.message); }
+        throw new Error(error.message + '. Newly added component removed.');
+      }
     },
   };
 }

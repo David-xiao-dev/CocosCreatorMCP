@@ -1,10 +1,10 @@
 # CocosCreatorMCP
 
-面向 **Cocos Creator 3.8.8** 的源码可见编辑器控制工具，当前为 **0.8.1 开发预览版**。支持 Codex 与标准 MCP STDIO 客户端，带 Creator 原生控制面板、批量操作、脚本/引用/按钮、预制体、资源依赖与替换、原生动画、Spine、场景视图/参考图、Widget/Layout/ScrollView 自适应、字体/UI 诊断和 Web 构建产物运行验证。
+面向 **Cocos Creator 3.8.8** 的本机 MCP 服务，当前为 **1.4.0-alpha.4 开发预览版**。支持 Streamable HTTP 和 STDIO，可接入兼容 MCP 的 AI 客户端，提供场景编辑、布局与脚本、预制体、资源、动画、游戏预览和构建工作流。
 
 **许可：个人学习和非商业使用免费；商业游戏、公司/组织或客户项目、收费服务，以及原版/修改版再分发，均须事先取得书面授权。** 商业授权联系：[17268680050@163.com](mailto:17268680050@163.com)。详见 [LICENSE](LICENSE) 与 [许可说明](docs/LICENSING.md)。本项目不使用 MIT/Apache/GPL，也不属于 OSI 定义的开源许可。
 
-目前可以完成已验收的常见 2D 场景/UI、脚本事件、预制体、动画和 Web 交付流程，能修改公开参数并回读、保存重开和检查实际预览。它仍不是 100% 人工编辑器替代品；复杂 UI、动画图、原生 SDK 平台等仍有缺口，也没有 Pro 同任务实测领先结论。0.8 的布局配置已做原生回读，但新面板完整输入回归、缺失组件配置失败清理与跨分辨率视觉验收仍未完成，适合以 Pre-release 收集反馈。
+本次新增运行时节点点击与断言、场景另存、批次恢复、像素比较、组件批量回读及实验性多平台导出。详见 [使用示例、验收记录与限制](docs/STUDIO.md)。完整动画图编辑、复杂视觉纠错和真机运行仍待验证。
 
 无需账号、激活码或桥接厂商云服务。桥接不调用模型 API、不采集遥测；模型服务由用户自己的 AI 客户端提供。
 
@@ -14,14 +14,14 @@
 
 **普通用户推荐完整扩展 ZIP，无需安装 Node.js、npm 或额外服务器。**
 
-1. 从 [Releases](https://github.com/David-xiao-dev/CocosCreatorMCP/releases) 下载 **`cocos-creator-mcp-0.8.1-extension.zip`**，不是 GitHub 自动附带的 Source code ZIP。
-2. 解压，将整个 `cocos-codex-bridge/` 文件夹放进游戏工程的 **`extensions/`**。
-3. 在 Creator 3.8.8 中打开工程，启用扩展，打开 **扩展 → Cocos MCP → 控制台**。
-4. 在「连接与设置」复制配置，加入客户端 MCP 设置，重启该连接。
-5. 让 AI 检查连接、读取场景；或在面板「UI 模板」中先预检查再生成。
+1. 使用本地生成的 **`cocos-creator-mcp-1.4.0-alpha.4-extension.zip`** 或从 [Releases](https://github.com/David-xiao-dev/CocosCreatorMCP/releases) 选择已发布的完整扩展。
+2. 解压，将整个 `cocos-creator-mcp/` 文件夹放进游戏工程的 **`extensions/`**。
+3. 在 Creator 3.8.8 中打开工程，启用扩展，服务会自动启动。
+4. 首次打开「扩展 → Cocos MCP → 控制台」，选择「复制 HTTP 地址」或「复制 STDIO 配置」，添加到所用的 MCP 客户端。
+5. 让 AI 检查连接、读取场景；之后无需打开控制台。手动工具在「连接设置 → 打开高级工具」，可在高级面板「UI 模板」中先预检查再生成。
 
 ```text
-YourGame/extensions/cocos-codex-bridge/
+YourGame/extensions/cocos-creator-mcp/
   package.json
   main.js
   mcp/                 # 已包含 MCP 服务与依赖，请保留整个文件夹
@@ -29,7 +29,7 @@ YourGame/extensions/cocos-codex-bridge/
 
 完整包使用本机 Creator 自带运行环境，客户端自动启动通信进程，无需手动开终端。首次仍需在 AI 客户端添加一次连接配置；复制按钮不会自动修改客户端设置。移动工程或更换 Creator 安装路径后，重新复制配置。完整扩展已在 Windows + Creator 3.8.8 实测，其他系统的编辑器集成仍待验证。
 
-源码开发者才需要 Node.js 22+，克隆源码后运行 `npm ci` 和 `node scripts/cli.mjs install --project "/absolute/path/to/YourGame"`。源码安装器会准备工程级 `.codex/config.toml`，保留已有配置并另写示例供合并。当前没有 npm 发布入口；不要使用猜测的 npx 包名。安装详情见 [安装指南](docs/INSTALLATION.md)。
+源码开发者需要 Node.js 22+，克隆源码后运行 `npm ci` 和 `node scripts/cli.mjs install --project "/absolute/path/to/YourGame"`。默认不写客户端配置。需要 Codex 项目配置时可追加 `--codex`。安装详情见 [安装指南](docs/INSTALLATION.md)。
 
 首条指令示例：
 
@@ -59,7 +59,7 @@ YourGame/extensions/cocos-codex-bridge/
 | `cocos_execute` | 顺序批量执行，跨步骤引用结果，失败停止 |
 | `cocos_observe` | 只读查询、字段投影、截图图像 |
 
-当前目录包含 90 项操作，`cocos_catalog` 可用 `ops` 一次获取最多 12 项 schema。UI 模板只会生成到真实项目层级；缺少 Canvas 时自动创建 Canvas 和 UI 相机，完成后选中、切换 2D 并定位。数量不代表全编辑器覆盖率。批量参数示例见 [精简工具说明](docs/COMPACT-TOOLS.md)。
+当前目录包含 117 项操作，`cocos_catalog` 可用 `ops` 一次获取最多 12 项 schema。UI 模板只会生成到真实项目层级；缺少 Canvas 时自动创建 Canvas 和 UI 相机，完成后选中、切换 2D 并定位。数量不代表全编辑器覆盖率。批量参数示例见 [精简工具说明](docs/COMPACT-TOOLS.md)。
 
 精简模式减少常驻工具说明；默认摘要、字段投影和结果引用减少重复传输。实测旧 30 工具清单为 18,508 字节，当前 4 工具清单为 3,255 字节，减少 **82.4%**。同一组 4 项读取任务在实际 MCP 测试中，从 4 次执行调用降为 1 次，任务返回 JSON 从 3,566 降为 672 字节；首次 schema 发现另需 1 次调用，报告单独计入。以上是调用与 UTF-8 JSON 数据，不是模型 Token/费用或 Pro 性能比较。运行 `npm run benchmark:workflow` 可复测。
 
@@ -124,7 +124,7 @@ npm run release:local
 npm run release:verify
 ```
 
-修改操作 schema 后运行 `npm run generate`。当前共 53 项自动测试；包括完整包路径迁移/连接配置、源码安装保护、多文件写失败、并发修改保护、备份篡改、缓存失效竞态、构建服务边界、字体/UI 规则和布局语义。发行验证还会解压完整扩展，在空 PATH、独立带空格/中文路径下检查实际 STDIO 握手、四工具、schema、批量和图像。实际资源、动画、Spine、文字/UI、布局与两类 Web 产物验证见 [覆盖记录](docs/COVERAGE.md)。示例生成不会覆盖已有场景；首次使用先保存当前场景。跨平台 CI 配置已经提供，其他系统的编辑器集成尚未验证。
+修改操作 schema 后运行 `npm run generate`。当前共 63 项自动测试；包括完整包路径迁移/连接配置、源码安装保护、多文件写失败、并发修改保护、备份篡改、缓存失效竞态、构建服务边界、字体/UI 规则和布局语义。发行验证还会解压完整扩展，在空 PATH、独立带空格/中文路径下检查实际 STDIO 握手、四工具、schema、批量和图像。实际资源、动画、Spine、文字/UI、布局与两类 Web 产物验证见 [覆盖记录](docs/COVERAGE.md)。示例生成不会覆盖已有场景；首次使用先保存当前场景。跨平台 CI 配置已经提供，其他系统的编辑器集成尚未验证。
 
 真实编辑器检查只针对独立、可丢弃的 `test-project`，会修改和保存场景：
 

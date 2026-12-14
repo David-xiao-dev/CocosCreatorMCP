@@ -12,7 +12,7 @@ function connection({ directory, project, executable = process.execPath, electro
     command = executable;
     env = electron ? { ELECTRON_RUN_AS_NODE: '1' } : undefined;
     for (const file of ['package.json', 'extension/workflow.cjs', 'scripts/generate-catalog.mjs', 'node_modules/@modelcontextprotocol/sdk/package.json', 'node_modules/zod/package.json']) {
-      if (!fs.existsSync(path.join(portable, file))) { error = '完整扩展文件缺失，请重新解压官方 extension.zip，保留整个 cocos-codex-bridge 文件夹。'; break; }
+      if (!fs.existsSync(path.join(portable, file))) { error = '完整扩展文件缺失，请重新解压官方 extension.zip，保留整个 cocos-creator-mcp 文件夹。'; break; }
     }
   } else {
     mode = 'source-install';

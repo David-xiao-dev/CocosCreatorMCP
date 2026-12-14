@@ -3,7 +3,7 @@ const { createStore, assetUrl, sha } = require('./resource-store.cjs');
 const { validateSpec } = require('./animation-model.cjs');
 function createAnimation({ request, project, dispatch }) {
   const store = createStore({ request, project });
-  const scene = (method, args) => request('scene', 'execute-scene-script', { name: 'cocos-codex-bridge', method, args });
+  const scene = (method, args) => request('scene', 'execute-scene-script', { name: 'cocos-creator-mcp', method, args });
   async function clip(asset) {
     const info = await store.info(asset, true);
     if (info.type !== 'cc.AnimationClip' || !info.url.endsWith('.anim')) throw new Error('Expected a project .anim source file; model subasset clips are read-only in this workflow.');
@@ -66,14 +66,16 @@ function createAnimation({ request, project, dispatch }) {
       } catch (error) { throw new Error(`${error.message} Asset may have changed; ${recovery ? `backupId=${recovery.backupId}` : `inspect ${p.url}`}. Do not blindly repeat the write.`); }
     }
     if (action === 'animation.bind') {
-      const t = await clip(p.asset);
+      const t = {info:await store.info(p.asset)};
+      if (t.info.type !== 'cc.AnimationClip') throw new Error('Expected imported AnimationClip or model clip subasset.');
+      const type = p.skeletal ? 'cc.SkeletalAnimation' : 'cc.Animation';
       const node = await dispatch('node.resolve', { target: p.node });
-      return withComponent(node, 'cc.Animation', async () => {
-      const current = await dispatch('component.properties', { node: node.uuid, component: 'cc.Animation', names: ['clips'] });
+      return withComponent(node, type, async () => {
+      const current = await dispatch('component.properties', { node: node.uuid, component: type, names: ['clips'] });
       const old = current.properties.clips.value || [];
       const clips = old.some(a => a.uuid === t.info.uuid) ? old : [...old, { uuid: t.info.uuid }];
       const changes = { clips, ...(p.defaultClip ? { defaultClip: { uuid: t.info.uuid } } : {}), playOnLoad: p.playOnLoad };
-      return dispatch('component.patch', { node: node.uuid, component: 'cc.Animation', properties: changes });
+      return dispatch('component.patch', { node: node.uuid, component: type, properties: changes });
       });
     }
     if (action === 'spine.inspect') {

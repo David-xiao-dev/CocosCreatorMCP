@@ -15,7 +15,7 @@ export class BridgeClient {
     try {
       descriptor = JSON.parse(await fs.readFile(path.join(this.project, 'temp', 'cocos-mcp', 'connection.json'), 'utf8'));
     } catch {
-      throw new Error(`Creator bridge is offline for ${this.project}. Open that project in Creator 3.8.8 and enable cocos-codex-bridge.`);
+      throw new Error(`Creator bridge is offline for ${this.project}. Open that project in Creator 3.8.8 and enable cocos-creator-mcp.`);
     }
     const url = new URL(descriptor.url);
     if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/rpc' || url.username || url.password || url.search || url.hash || descriptor.protocol !== 1) {

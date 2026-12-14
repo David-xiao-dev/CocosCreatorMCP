@@ -46,13 +46,13 @@ try {
   await record(sourceZip, 'source-zip', [...files], 'package/');
   const extensionZip = path.join(directory, `cocos-creator-mcp-${pkg.version}-extension.zip`);
   const extensionFiles = files.filter(file => file.startsWith('extension/'));
-  const bridgeEntries = entries.filter(entry => entry.name.startsWith('extension/')).map(entry => ({ ...entry, name: `cocos-codex-bridge/${entry.name.slice(10)}` }));
+  const bridgeEntries = entries.filter(entry => entry.name.startsWith('extension/')).map(entry => ({ ...entry, name: `cocos-creator-mcp/${entry.name.slice(10)}` }));
   const extensionDocs = ['LICENSE', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', ...files.filter(file => file.startsWith('docs/'))];
-  for (const file of extensionDocs) bridgeEntries.push({ name: `cocos-codex-bridge/${file}`, data: await fs.readFile(path.join(source, file)) });
+  for (const file of extensionDocs) bridgeEntries.push({ name: `cocos-creator-mcp/${file}`, data: await fs.readFile(path.join(source, file)) });
   const runtime = await extensionRuntime(source, path.join(staging, 'runtime'));
-  for (const entry of runtime) bridgeEntries.push({ name: `cocos-codex-bridge/mcp/${entry.name}`, data: entry.data });
+  for (const entry of runtime) bridgeEntries.push({ name: `cocos-creator-mcp/mcp/${entry.name}`, data: entry.data });
   await fs.writeFile(extensionZip, zip(bridgeEntries));
-  await record(extensionZip, 'extension-zip', [...extensionFiles, ...extensionDocs, ...runtime.map(entry => `mcp/${entry.name}`)], 'cocos-codex-bridge/');
+  await record(extensionZip, 'extension-zip', [...extensionFiles, ...extensionDocs, ...runtime.map(entry => `mcp/${entry.name}`)], 'cocos-creator-mcp/');
 } finally {
   const resolved = await fs.realpath(staging), relative = path.relative(await fs.realpath(directory), resolved);
   if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Unsafe release staging cleanup path.');

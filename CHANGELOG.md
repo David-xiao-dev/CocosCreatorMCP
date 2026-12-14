@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0-alpha.1 — 2026-12-14
+
+- Fixed layout removal previews, missing component cleanup, panel routing, removal readback and immediate queries inside batches.
+- Added scene copies, undo/redo, typed component batches, workflow recovery, script and asset checks, runtime interaction, visual comparisons and experimental non-Web exports.
+- See [validation and limits](docs/STUDIO.md) for coverage and reproduction steps.
+
 ## 0.8.1 — 2026-10-29 (development preview)
 
 - Make extension.zip a complete project extension: include the MCP service, pinned production JavaScript dependencies and their license files. Extract into extensions, enable in Creator 3.8.8 and copy client configuration; no user npm, separate Node installation or manual server startup.

@@ -1,10 +1,10 @@
 {
-  "name": "cocos-codex-bridge",
-  "version": "0.8.1",
+  "name": "cocos-creator-mcp",
+  "version": "1.4.0-alpha.4",
   "package_version": 2,
   "type": "commonjs",
-  "title": "Cocos MCP",
-  "description": "Local editor bridge for Codex and other MCP clients, targeting Creator 3.8.8",
+  "title": "Cocos Creator MCP",
+  "description": "Local MCP server for Cocos Creator 3.8.8 with Streamable HTTP and STDIO transports",
   "author": "CocosCreatorMCP maintainer <17268680050@163.com>",
   "license": "SEE LICENSE IN LICENSE",
   "editor": ">=3.8.8 <3.9.0",
@@ -12,6 +12,11 @@
   "panels": {
     "default": {
       "title": "Cocos MCP · 控制台",
+      "main": "./quick.js",
+      "size": { "min-width": 390, "min-height": 380, "width": 490, "height": 510 }
+    },
+    "advanced": {
+      "title": "Cocos MCP · 高级工具",
       "main": "./panel.js",
       "size": {
         "min-width": 680,
@@ -53,6 +58,7 @@
           "openPreview"
         ]
       },
+      "quick-service": { "methods": ["quickService"] },
       "dashboard": {
         "methods": [
           "dashboard"

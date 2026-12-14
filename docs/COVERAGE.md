@@ -1,5 +1,7 @@
 # 能力与验证记录
 
+最新开发预览的验收、复测命令和限制见 [1.4.0-alpha.1](STUDIO.md)。下方为历史记录。
+
 ## 0.8.1 当前增量（2026-10-29）
 
 完整扩展发行：extension.zip 内含桥接、MCP 服务、锁定的生产 JS 依赖和第三方许可。用户解压到工程 extensions，启用扩展并复制一次客户端配置即可，无需另装 Node/npm 或手动启动服务。使用本机 Creator 自带 Electron 的 Node 模式，不复制 Creator/Node 二进制。源码开发仍需 Node.js 22+。
