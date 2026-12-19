@@ -8,15 +8,40 @@ const MAX_BODY = 2 * 1024 * 1024;
 const MAX_RESPONSE = 24 * 1024 * 1024;
 const IMMEDIATE = new Set(['status', 'operation.status', 'events']);
 
+async function stillListening(previous) {
+  if (!Number.isSafeInteger(previous?.pid) || previous.pid <= 0) return false;
+  try { process.kill(previous.pid,0); } catch(e) { if (e.code==='ESRCH') return false; }
+  let url;
+  try { url=new URL(previous.url); } catch { return false; }
+  if (url.hostname!=='127.0.0.1' || !url.port || url.pathname!=='/rpc') return false;
+  return new Promise(resolve=>{
+    const socket=require('node:net').connect(Number(url.port),'127.0.0.1');
+    const finish=alive=>{ socket.destroy(); resolve(alive); };
+    socket.once('connect',()=>finish(true));
+    socket.once('error',err=>finish(err.code!=='ECONNREFUSED'));
+    socket.setTimeout(1000,()=>finish(true));
+  });
+}
+
 function jsonValue(value) {
   return value === undefined ? null : JSON.parse(JSON.stringify(value));
 }
 
-async function startBridge({ project, version, dispatch, controls = () => ({}) }) {
+async function startBridge({ project, version, dispatch, controls = () => ({}), record = () => {} }) {
   project = fs.realpathSync(project);
   const token = randomBytes(32).toString('hex');
   const descriptor = path.join(project, 'temp', 'cocos-mcp', 'connection.json');
+  function removeDescriptor() {
+    try {
+      if (JSON.parse(fs.readFileSync(descriptor, 'utf8')).token === token) fs.unlinkSync(descriptor);
+    } catch (error) { if (error.code !== 'ENOENT') console.warn('[Cocos MCP] Connection descriptor cleanup:', error.message); }
+  }
   const operations = new Map();
+  const clients = new Map();
+  function stdioPids() {
+    for (const [pid, seen] of clients) if (Date.now()-seen > 6500) clients.delete(pid);
+    return [...clients.keys()];
+  }
   const events = [];
   let sequence = 0;
   let queue = Promise.resolve();
@@ -39,6 +64,16 @@ async function startBridge({ project, version, dispatch, controls = () => ({}) }
     }
     return dispatch(action, params);
   };
+  async function invoke(action, params) {
+    try {
+      const result = jsonValue(await perform(action, params));
+      if (action !== 'workflow.execute' || result?.dryRun) record(action, params, result);
+      return result;
+    } catch (error) {
+      record(action, params, null, error);
+      throw error;
+    }
+  }
   function send(res, status, value) {
     if (res.destroyed || res.writableEnded) return;
     let body;
@@ -77,6 +112,11 @@ async function startBridge({ project, version, dispatch, controls = () => ({}) }
         chunks.push(chunk);
       }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (body.action === 'status' && Number.isSafeInteger(body.stdioPid) && body.stdioPid > 0) {
+        stdioPids();
+        if (clients.size < 100) clients.set(body.stdioPid, Date.now());
+        return send(res, 200, { ok:true, requestId:body.requestId, result:getStatus() });
+      }
       traffic.requests++; traffic.requestBytes += length;
       const { action, params = {}, requestId } = body;
       if (typeof action !== 'string' || !params || typeof params !== 'object' || Array.isArray(params) ||
@@ -84,7 +124,7 @@ async function startBridge({ project, version, dispatch, controls = () => ({}) }
         return send(res, 400, { ok: false, error: 'Invalid RPC envelope.' });
       }
       if (IMMEDIATE.has(action)) {
-        return send(res, 200, { ok: true, requestId, result: jsonValue(await perform(action, params)) });
+        return send(res, 200, { ok: true, requestId, result: await invoke(action, params) });
       }
       if (operations.has(requestId)) return send(res, 409, { ok: false, requestId, error: 'Duplicate request ID. Inspect operation.status instead of retrying.' });
       // Evict only finished operations. Never lose track of an in-flight edit.
@@ -100,7 +140,7 @@ async function startBridge({ project, version, dispatch, controls = () => ({}) }
         record.startedAt = new Date().toISOString();
         event('operation.started', { requestId, action });
         try {
-          const result = jsonValue(await perform(action, params));
+          const result = await invoke(action, params);
           record.state = result?.ok === false ? 'failed' : 'completed';
           if (result?.ok === false) record.error = result.failed?.error || 'Workflow reported failure.';
           // Avoid retaining screenshots and large inspector dumps in operation history.
@@ -131,13 +171,32 @@ async function startBridge({ project, version, dispatch, controls = () => ({}) }
   const connection = { ...getStatus(), url: `http://127.0.0.1:${server.address().port}/rpc`, token };
   try {
     fs.mkdirSync(path.dirname(descriptor), { recursive: true });
-    fs.writeFileSync(descriptor, JSON.stringify(connection, null, 2), { mode: 0o600 });
+    let prior;
+    try { prior=fs.readFileSync(descriptor,'utf8'); }
+    catch (e) { if (e.code !== 'ENOENT') throw e; }
+    if (prior !== undefined) {
+      let previous;
+      try { previous=JSON.parse(prior); } catch { /* interrupted write */ }
+      if (previous?.url !== connection.url && await stillListening(previous)) throw new Error('A Creator bridge is already running for this project (PID '+previous.pid+').');
+      if (fs.readFileSync(descriptor,'utf8')!==prior) throw new Error('Bridge ownership changed.');
+      fs.unlinkSync(descriptor);
+    }
+    const temporary=descriptor+'.'+randomBytes(8).toString('hex');
+    fs.writeFileSync(temporary, JSON.stringify(connection, null, 2), { mode: 0o600, flag:'wx' });
+    try {
+      try { fs.linkSync(temporary, descriptor); }
+      catch (error) {
+        if (!['EPERM','ENOSYS','ENOTSUP','EOPNOTSUPP','EINVAL'].includes(error.code)) throw error;
+        fs.copyFileSync(temporary, descriptor, fs.constants.COPYFILE_EXCL);
+      }
+    } finally { fs.unlinkSync(temporary); }
+    process.once('exit', removeDescriptor);
   } catch (error) {
     await new Promise(resolve => server.close(resolve));
     throw error;
   }
   return {
-    event, getStatus,
+    event, getStatus, stdioPids,
     query(action, params) {
       if (!IMMEDIATE.has(action)) throw new Error('Unknown immediate query.');
       return perform(action, params);
@@ -168,11 +227,13 @@ async function startBridge({ project, version, dispatch, controls = () => ({}) }
       return { ...getStatus(), history, counts, traffic: { ...traffic }, latestEvent: sequence };
     },
     async close() {
-      try {
-        if (JSON.parse(fs.readFileSync(descriptor, 'utf8')).token === token) fs.unlinkSync(descriptor);
-      } catch (error) { if (error.code !== 'ENOENT') console.warn('[Cocos MCP] Connection descriptor cleanup:', error.message); }
-      server.closeIdleConnections?.();
-      await new Promise(resolve => server.close(resolve));
+      process.off('exit', removeDescriptor);
+      removeDescriptor();
+      await new Promise(resolve => {
+        const force = setTimeout(() => server.closeAllConnections?.(), 2000);
+        server.close(() => { clearTimeout(force); resolve(); });
+        server.closeIdleConnections?.();
+      });
     },
   };
 }

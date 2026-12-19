@@ -10,6 +10,12 @@
   "editor": ">=3.8.8 <3.9.0",
   "main": "./main.js",
   "panels": {
+    "log": {
+      "title": "MCP",
+      "main": "./log-panel.js",
+      "flags": { "save": true },
+      "size": { "min-width": 300, "min-height": 100, "width": 720, "height": 260 }
+    },
     "default": {
       "title": "Cocos MCP · 控制台",
       "main": "./quick.js",
@@ -38,11 +44,19 @@
       },
       {
         "path": "i18n:menu.extension",
+        "label": "Cocos MCP/调用日志",
+        "message": "open-log"
+      },
+      {
+        "path": "i18n:menu.extension",
         "label": "Cocos MCP/Connection status",
         "message": "show-status"
       }
     ],
     "messages": {
+      "open-log": { "methods": ["openLog"] },
+      "read-log": { "methods": ["readLog"] },
+      "clear-log": { "methods": ["clearLog"] },
       "workflow-action": {
         "methods": [
           "workflowAction"

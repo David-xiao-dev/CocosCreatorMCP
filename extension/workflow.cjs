@@ -123,17 +123,18 @@ function summary(value, depth = 0) {
   const entries = Object.entries(value);
   return Object.fromEntries([...entries.slice(0, 30).map(([key, item]) => [key, summary(item, depth + 1)]), ...(entries.length > 30 ? [['__summary', { truncated: true, totalKeys: entries.length }]] : [])]);
 }
-async function execute(steps, { catalog, dispatch, check = () => {}, progress = () => {}, dryRun = false, prior = new Map(), checkpoint }) {
+async function execute(steps, { catalog, dispatch, check = () => {}, progress = () => {}, dryRun = false, prior = new Map(), checkpoint, record = () => {} }) {
   const plan = preflight(steps, catalog);
   for (const item of steps.slice(prior.size)) check(item.op, item.params);
   if (dryRun) return { ok: true, dryRun: true, plan, note: 'Schema/reference validation only. Runtime state, permissions and reference value types are checked at execution; no edits made.' };
   const results = new Map(prior);
   const completed = [];
   for (const step of steps.slice(prior.size)) {
+    let params;
     try {
       check(step.op);
       const operation = catalog.find(op => op.action === step.op);
-      const params = defaults(operation.inputSchema, resolve(step.params || {}, results));
+      params = defaults(operation.inputSchema, resolve(step.params || {}, results));
       validate(operation.inputSchema, params);
       progress({ id: step.id, op: step.op, state: 'running' });
       const result = await dispatch(step.op, params);
@@ -143,7 +144,9 @@ async function execute(steps, { catalog, dispatch, check = () => {}, progress = 
       catch (error) { output = compact(step.op, result); outputWarning = `Operation completed, but output projection failed: ${error.message}. Do not replay this edit.`; }
       completed.push({ id: step.id, ok: true, ...(output !== undefined ? { result: output } : {}), ...(outputWarning ? { outputWarning } : {}) });
       progress({ id: step.id, op: step.op, state: 'completed' });
+      record(step.op, params, result);
     } catch (error) {
+      record(step.op, params || step.params, null, error);
       progress({ id: step.id, op: step.op, state: 'failed', error: error.message });
       const failed = { id: step.id, op: step.op, error: error.message };
       let resumeId;

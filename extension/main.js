@@ -52,9 +52,10 @@ const request = (pkg, message, ...args) => Editor.Message.request(pkg, message, 
 const studio = createStudio({ request, dispatch, project: () => Editor.Project.path });
 const projectTools = require('./project-tools.cjs').createProjectTools({request,dispatch,project:()=>Editor.Project.path});
 const checkpoints = new Map();
+const callLog = require('./call-log.cjs').createLog();
 async function batch(p, prior = new Map()) {
   return workflow.execute(p.steps, {
-    catalog, dispatch, check, dryRun: !!p.dryRun, prior,
+    catalog, dispatch, check, dryRun: !!p.dryRun, prior, record: callLog.record,
     progress: progress => bridge?.event('workflow.step', progress),
     async checkpoint(steps, results) {
       if (steps.some(s => s.op === 'workflow.resume')) return;
@@ -427,12 +428,22 @@ exports.load = async function () {
     const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
     settings = { paused: saved.paused === true, allowScripts: saved.allowScripts !== false, sceneFirst: saved.sceneFirst !== false };
   } catch (error) { if (error.code !== 'ENOENT') console.warn('[Cocos MCP] Ignoring invalid settings:', error.message); }
-  bridge = await startBridge({ project: Editor.Project.path, version: Editor.App.version, dispatch, controls: () => ({ ...settings }) });
+  bridge = await startBridge({ project: Editor.Project.path, version: Editor.App.version, dispatch, record: callLog.record, controls: () => ({ ...settings }) });
   httpService = require('./service.cjs').service(Editor.Project.path, connection({ directory: __dirname, project: Editor.Project.path }));
   await httpService.load();
   console.log('[Cocos MCP] Local bridge ready for project:', Editor.Project.path);
 };
-exports.unload = async function () { await httpService?.close(); await build.dispose(); for (const win of previewWindows.values()) if (!win.isDestroyed()) win.destroy(); previewWindows.clear(); previewLogs.clear(); previewOrigins.clear(); if (bridge) await bridge.close(); bridge = undefined; };
+exports.unload = async function () {
+  try {
+    await Promise.all([httpService?.close(), bridge?.close()]);
+  } finally {
+    bridge = httpService = undefined;
+    await build.dispose();
+    for (const win of previewWindows.values()) if (!win.isDestroyed()) win.destroy();
+    previewWindows.clear(); previewLogs.clear(); previewOrigins.clear();
+    checkpoints.clear();
+  }
+};
 function prefabPanelAction(action) {
   if (!['selection', 'prefab.inspect', 'prefab.validate', 'prefab.create', 'prefab.open', 'prefab.save', 'prefab.close'].includes(action)) throw new Error('Unsupported prefab panel action.');
 }
@@ -451,6 +462,17 @@ async function runTemplate(id, dryRun, run) {
   return output;
 }
 exports.methods = {
+  async openLog() {
+    const name = 'cocos-creator-mcp.log';
+    if (await Editor.Panel.has(name)) return Editor.Panel.focus(name);
+    if (Editor.Panel.openBeside && await Editor.Panel.has('console')) {
+      await Editor.Panel.openBeside('console', name);
+      if (await Editor.Panel.has(name)) return true;
+    }
+    return Editor.Panel.open(name);
+  },
+  readLog(after, session) { return callLog.read(after, session); },
+  clearLog() { callLog.clear(); },
   async workflowAction(action, params) {
     workflowPanelAction(action);
     return (await bridge.runLocal(action, params)).result;
@@ -478,7 +500,7 @@ exports.methods = {
     }
     if (action !== 'status') await httpService.control(action, value);
     const { project, editorVersion, history } = bridge.dashboard();
-    return { project, editorVersion, paused:settings.paused, sceneFirst:settings.sceneFirst, http:httpService.status(), config:setup.config, toml:setup.toml, version:require('./package.json').version,
+    return { project, editorVersion, editorPid:process.pid, stdioPids:bridge.stdioPids(), paused:settings.paused, sceneFirst:settings.sceneFirst, http:httpService.status(), config:setup.config, toml:setup.toml, version:require('./package.json').version,
       recent:history.slice(0,8).map(({queuedAt,action,state})=>({queuedAt,action,state})) };
   },
   dashboard() {

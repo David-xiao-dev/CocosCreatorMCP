@@ -80,4 +80,20 @@ if (arg('--local-http')) {
   await serve(createServer, Number(arg('--local-http')));
 } else {
   await createServer().connect(new StdioServerTransport());
+  // The MCP client may keep stdin open long after the project is closed.
+  let deadline = performance.now() + 90_000;
+  async function checkEditor() {
+    try {
+      const { result } = await client.call('status', {}, { timeout: 1500, heartbeat: true });
+      if (result?.protocol === 1 && result.pid > 0) deadline = performance.now() + 10_000;
+    } catch { /* A project reload can temporarily remove connection.json. */ }
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) {
+      console.error('[Cocos MCP] Editor offline. Reconnect STDIO after opening the project.');
+      process.exit(0);
+    }
+    setTimeout(checkEditor, Math.min(2000, remaining)).unref();
+  }
+  process.stdin.once('end', () => process.exit(0));
+  void checkEditor();
 }

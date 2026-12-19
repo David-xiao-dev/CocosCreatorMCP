@@ -9,7 +9,7 @@ export class BridgeClient {
     this.timeout = timeout;
   }
 
-  async call(action, params = {}, { timeout = this.timeout } = {}) {
+  async call(action, params = {}, { timeout = this.timeout, heartbeat = false } = {}) {
     const requestId = randomUUID();
     let descriptor;
     try {
@@ -28,7 +28,7 @@ export class BridgeClient {
       response = await fetch(url, {
         method: 'POST', redirect: 'error',
         headers: { Authorization: `Bearer ${descriptor.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestId, action, params }), signal: AbortSignal.timeout(timeout),
+        body: JSON.stringify({ requestId, action, params, ...(heartbeat ? { stdioPid: process.pid } : {}) }), signal: AbortSignal.timeout(timeout),
       });
     } catch (error) {
       const failure = new Error(`Bridge request did not return (${error.message}). Execution may still be queued or running. Inspect editor_operation_status with requestId=${requestId}; do not blindly retry a write.`);

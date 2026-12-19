@@ -6,6 +6,7 @@ exports.template = `<section id="quick">
 <article>
 <div class="line"><b id="state">正在检查服务…</b><span id="port"></span></div>
 <div id="project"></div>
+<div id="processes"></div>
 <div id="last"></div>
 </article>
 <div class="actions"><button id="copy" disabled>复制 HTTP 地址</button><button id="json" disabled>复制 STDIO 配置</button></div>
@@ -17,7 +18,7 @@ exports.template = `<section id="quick">
 <p>仅限本机。端口被占用时自动更换，请重新复制地址。</p>
 <button id="more">高级工具</button> <button id="codex" title="创建当前项目的 .codex/config.toml，已有文件会保留">配置 Codex</button> <button id="toml">复制 TOML</button>
 </details>
-<details><summary>最近操作</summary><pre id="log"></pre></details>
+<details><summary>最近操作</summary><button id="openLog">打开 MCP 调用日志</button><pre id="log"></pre></details>
 </section>`;
 exports.style = `
 :host{display:block;height:100%;overflow:auto;background:#181c24;color:#e8eef6}
@@ -58,7 +59,8 @@ exports.ready=function(){
    $('version').textContent=d.version;
    $('state').textContent=h.running?'HTTP 服务运行中':h.error?'HTTP 启动失败':'HTTP 已停止';
    $('state').classList.toggle('live',h.running);
-   $('port').textContent='127.0.0.1:'+h.port;
+   $('port').textContent=h.running?'127.0.0.1:'+h.port:'配置端口 '+h.port;
+   $('processes').textContent='编辑器 PID '+d.editorPid+' · HTTP PID '+(h.pid || '无')+' · STDIO PID '+(d.stdioPids.join(', ') || '未连接');
    $('project').textContent=d.project;
    $('last').textContent='Creator '+d.editorVersion+(d.paused?' · 编辑已暂停':'')+(h.activity?' · 最近请求 '+new Date(h.activity).toLocaleTimeString():'');
    $('stop').disabled=$('copy').disabled=!h.running;
@@ -89,6 +91,7 @@ exports.ready=function(){
    }else note('项目配置已就绪。在 Codex 中信任并重新打开此项目，调用 cocos_status 验证。');
  });
  $('more').onclick=()=>run(()=>Editor.Panel.open('cocos-creator-mcp.advanced'));
+ $('openLog').onclick=()=>run(()=>Editor.Message.request('cocos-creator-mcp','open-log'));
  $('auto').onchange=()=>run(async()=>draw(await request('auto',$('auto').checked)));
  $('stop').onclick=()=>run(async()=>{draw(await request('stop'));note('HTTP 已停止，STDIO 仍可用。')});
  $('restart').onclick=()=>run(async()=>{

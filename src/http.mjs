@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 
 export async function serve(createServer, preferred) {
   process.once('disconnect', () => process.exit(0));
+  if (!process.connected) process.exit(0);
   process.send({ ready:true });
   const [route] = await once(process, 'message');
   const listener = http.createServer(async (req, res) => {

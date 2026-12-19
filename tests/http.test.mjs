@@ -24,6 +24,9 @@ test('auto start, fallback, MCP discovery, status, persisted restart and stop', 
   await host.control('restart',port);
   const state=host.status();
   assert(state.running,state.error);
+  assert.ok(state.pid>0);
+  await host.load();
+  assert.equal(host.status().pid,state.pid);
   assert.notEqual(state.port,port);
   const client=new Client({name:'check',version:'1'});
   await client.connect(new StreamableHTTPClientTransport(new URL(state.url)));
@@ -32,6 +35,10 @@ test('auto start, fallback, MCP discovery, status, persisted restart and stop', 
   assert.equal(JSON.parse(status.content[0].text).result.editorVersion,'3.8.8');
   await client.close();
   await host.close();
+  assert.equal(host.status().pid,undefined);
+  await assert.rejects(host.control('restart',state.port),/关闭/);
+  await host.load();
+  assert.equal(host.status().running,false);
   host=service(project,setup);
   await host.load();
   assert.equal(host.status().url,state.url);
