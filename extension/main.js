@@ -240,6 +240,15 @@ async function dispatch(action, p, capture) {
   if (action === 'scene.restore') return recovery.restore(p);
   if (projectTools.actions.has(action)) return projectTools.run(action,p);
   if (previewTools.actions.has(action)) return previewTools.run(action,p);
+  if(action==='render.model')return require('./model-inspect.cjs').inspectModel({request,dispatch,project:()=>Editor.Project.path},p.asset);
+  if(action==='render.material')return require('./material.cjs').material({request,dispatch,project:()=>Editor.Project.path},p);
+  if(['render.inspect','runtime.monitor','runtime.recording'].includes(action)){
+    const win=previewWindows.get(p.windowId);
+    if(!win||win.isDestroyed())throw Error('Expected an owned game preview.');
+    const args={...p,op:action};
+    if(action==='runtime.monitor')args.id=require('crypto').randomUUID();
+    return win.webContents.executeJavaScript(`(${require('./av-browser.cjs')})(${JSON.stringify(args)})`);
+  }
   if (['runtime.inspect','runtime.properties','runtime.sample','runtime.tree','runtime.performance','animation.control','animation.graph','spine.control','ui.hitTest'].includes(action)) {
     const win = previewWindows.get(p.windowId);
     if (!win || win.isDestroyed()) throw new Error('Runtime operations require a dedicated MCP preview window.');

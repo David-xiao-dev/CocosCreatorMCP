@@ -3,7 +3,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {BridgeClient} from '../src/client.mjs';
-const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),c=new BridgeClient(path.join(root,'test-project'));
+const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),c=new BridgeClient(process.argv.includes('--project')?path.resolve(process.argv[process.argv.indexOf('--project')+1]):path.join(root,'test-project'));
 const call=async(a,p={})=>(await c.call(a,p)).result;
 const checks=[];let passed=false;
 const pass=s=>{checks.push(s);console.log('PASS '+s);};

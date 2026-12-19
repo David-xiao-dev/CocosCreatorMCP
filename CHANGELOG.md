@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+
+- Inspect imported models, camera visibility and material slots. Copy and rebind a project material or explicitly edit its shared asset with revision and backup checks.
+- Create native two-state animation graphs. Capture bounded motion, contact, audio and blend data in a preview.
+- Add a playable 3D inventory exhibit and Spine binary fixture. Verify nested audio overrides and fix clearing a Spine attachment in WebAssembly. See [validation](docs/versions/v1.8.0.md).
+
 ## 1.7.0
 
 - Check TypeScript projects in a cancellable no-emit process. Link diagnostics to declarations, indexed components and saved asset references.

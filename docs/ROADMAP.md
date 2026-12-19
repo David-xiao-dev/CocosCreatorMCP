@@ -1,6 +1,6 @@
 # 产品方向与验收路线
 
-[v1.7.0](versions/v1.7.0.md) 已验证跨文件诊断与场景增量读取。下一项为 [v1.8.0 的 3D 展示台](versions/v1.8.0.md)。详见[版本计划](versions/README.md)和[覆盖记录](COVERAGE.md)。
+[v1.8.0](versions/v1.8.0.md) 已验证动画图、3D 展示和物理音频采样。下一项为 [v2.0.0 组合验收](versions/v2.0.0.md)。详见[版本计划](versions/README.md)和[覆盖记录](COVERAGE.md)。
 
 ## 历史路线与需求基线
 

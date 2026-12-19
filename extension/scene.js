@@ -19,6 +19,7 @@ exports.methods = {
   async animationSerialize(spec, original) { return engineTools.animationSerialize(require('cc'), EditorExtends.serialize, spec, original); },
   async animationRead(source, keys, time) { return engineTools.animationRead(require('cc'), source, keys, time); },
   async spineRead(uuid) { return engineTools.spineRead(require('cc'), uuid); },
+  async graphSerialize(spec) { return engineTools.graphSerialize(require('cc'), EditorExtends.serialize, spec); },
   prefabAudit(hierarchy, nodeId) {
     const cc = require('cc');
     const all = projectNodes(cc.director.getScene(), hierarchy);

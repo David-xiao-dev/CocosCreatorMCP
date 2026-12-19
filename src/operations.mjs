@@ -139,6 +139,26 @@ tool('animation_sample', 'Evaluate native clip curves at a time without modifyin
 tool('animation_bind', 'Attach/reuse Animation or SkeletalAnimation and bind an imported clip (including model subassets), preserving existing clips. Optionally set default clip and playOnLoad. Native typed edits; save scene explicitly. This does not verify all animated target paths or business event handlers.', {node:resource,asset:resource,skeletal:z.boolean().default(false),defaultClip:z.boolean().default(true),playOnLoad:z.boolean().default(true)}, 'animation.bind');
 const runtimeWindow = z.number().int().positive();
 const game = {windowId:runtimeWindow};
+tool('render_material','Change existing .mtl pass-0 scalars or hex colors. Default copies to new url and rebinds one node slot. shared=true edits the asset with backup. Apply with expectedRevision.',{
+  asset:resource,node:resource.optional(),component:z.enum(['cc.MeshRenderer','cc.SkinnedMeshRenderer']).default('cc.MeshRenderer'),
+  slot:z.number().int().nonnegative().default(0),url:localUrl.endsWith('.mtl').optional(),shared:z.boolean().default(false),
+  properties:z.record(z.string(),z.union([z.number(),z.boolean(),hex])),expectedRevision:revision.optional(),dryRun:previewOnly
+},'render.material');
+tool('animation_create_graph','Preview or create a native two-state animation graph with one boolean. Never overwrites.',{
+  url:localUrl.endsWith('.animgraph'),idle:resource,use:resource,variable:z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/).default('use'),
+  duration:z.number().min(0).max(10).default(.2),dryRun:previewOnly
+},'animation.createGraph');
+tool('render_model','Inspect an imported model, meshes, slots, clips, bones, textures and unresolved dependencies.',{asset:resource},'render.model',true);
+tool('render_inspect','Inspect preview camera, mesh bounds, material slots and lighting. Projection does not prove occlusion.',{
+  ...game,node:resource,camera:resource
+},'render.inspect',true);
+tool('runtime_monitor','Start a bounded physics, audio and animation recording. Interact separately then read runtime.recording. Only one active recording per window.',{
+  ...game,node:resource,dimension:z.enum(['2d','3d']).default('3d'),durationMs:z.number().int().min(300).max(30000).default(6000),
+  intervalMs:z.number().int().min(20).max(1000).default(80),audio:resource.optional(),controller:resource.optional()
+},'runtime.monitor');
+tool('runtime_recording','Read a preview recording by id. Request samples for the timeline.',{
+  ...game,id:z.string().uuid(),samples:z.boolean().default(false)
+},'runtime.recording',true);
 const previewQuery = z.record(z.string(),z.string().max(256)).optional();
 const gameNode = {...game,node:resource};
 tool('runtime_tree','List actual running game nodes and component types by page.',{...game,offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(500).default(100)},'runtime.tree',true);

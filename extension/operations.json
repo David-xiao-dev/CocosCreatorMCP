@@ -2580,6 +2580,296 @@
     }
   },
   {
+    "action": "render.material",
+    "name": "render_material",
+    "domain": "render",
+    "description": "Change existing .mtl pass-0 scalars or hex colors. Default copies to new url and rebinds one node slot. shared=true edits the asset with backup. Apply with expectedRevision.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "component": {
+          "default": "cc.MeshRenderer",
+          "type": "string",
+          "enum": [
+            "cc.MeshRenderer",
+            "cc.SkinnedMeshRenderer"
+          ]
+        },
+        "slot": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "ends_with",
+          "allOf": [
+            {
+              "pattern": "^db:\\/\\/assets\\/.*"
+            },
+            {
+              "pattern": ".*\\.mtl$"
+            }
+          ]
+        },
+        "shared": {
+          "default": false,
+          "type": "boolean"
+        },
+        "properties": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?$"
+              }
+            ]
+          }
+        },
+        "expectedRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "asset",
+        "properties"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "animation.createGraph",
+    "name": "animation_create_graph",
+    "domain": "animation",
+    "description": "Preview or create a native two-state animation graph with one boolean. Never overwrites.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "ends_with",
+          "allOf": [
+            {
+              "pattern": "^db:\\/\\/assets\\/.*"
+            },
+            {
+              "pattern": ".*\\.animgraph$"
+            }
+          ]
+        },
+        "idle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "use": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "variable": {
+          "default": "use",
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+        },
+        "duration": {
+          "default": 0.2,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url",
+        "idle",
+        "use"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "render.model",
+    "name": "render_model",
+    "domain": "render",
+    "description": "Inspect an imported model, meshes, slots, clips, bones, textures and unresolved dependencies.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "asset"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "render.inspect",
+    "name": "render_inspect",
+    "domain": "render",
+    "description": "Inspect preview camera, mesh bounds, material slots and lighting. Projection does not prove occlusion.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "camera": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "windowId",
+        "node",
+        "camera"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "runtime.monitor",
+    "name": "runtime_monitor",
+    "domain": "runtime",
+    "description": "Start a bounded physics, audio and animation recording. Interact separately then read runtime.recording. Only one active recording per window.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "dimension": {
+          "default": "3d",
+          "type": "string",
+          "enum": [
+            "2d",
+            "3d"
+          ]
+        },
+        "durationMs": {
+          "default": 6000,
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 30000
+        },
+        "intervalMs": {
+          "default": 80,
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 1000
+        },
+        "audio": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "controller": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "windowId",
+        "node"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "runtime.recording",
+    "name": "runtime_recording",
+    "domain": "runtime",
+    "description": "Read a preview recording by id. Request samples for the timeline.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "samples": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "windowId",
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "action": "runtime.tree",
     "name": "runtime_tree",
     "domain": "runtime",

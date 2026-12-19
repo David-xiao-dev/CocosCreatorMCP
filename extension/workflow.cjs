@@ -137,6 +137,11 @@ function defaults(schema, value, root = schema) {
   return value;
 }
 function compact(action, value) {
+  if(action==='runtime.recording')return value;
+  if(action==='render.model' && value?.subAssets){
+    const {subAssets,dependencies,...rest}=value;
+    return {...summary(rest),imported:subAssets.length,dependencyCount:dependencies.length};
+  }
   if((action==='scene.tree' && value?.revision) || (action==='component.properties' && value?.items))return value;
   if(['script.diagnose','project.validate'].includes(action) && value?.scanned){
     const {affected,classes,skipped,...report}=value;

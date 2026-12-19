@@ -39,6 +39,22 @@ function createAnimation({ request, project, dispatch }) {
     }
   }
   return { async dispatch(action, p) {
+    if(action==='animation.createGraph'){
+      const url=assetUrl(p.url);
+      if(await store.db('query-asset-info',url))throw Error('Graph destination exists.');
+      const idle=(await store.info(p.idle)).uuid,use=(await store.info(p.use)).uuid;
+      if(idle===use)throw Error('Select two distinct clips.');
+      const data=await scene('graphSerialize',[{...p,idle,use}]);
+      const graph=JSON.parse(data);
+      if(!data.includes(idle)||!data.includes(use)||!graph.some(o=>o.__type__==='cc.animation.AnimationGraph'))throw Error('Invalid native graph serialization.');
+      const plan={url,idle,use,variable:p.variable,duration:p.duration,dryRun:p.dryRun};
+      if(p.dryRun)return plan;
+      await store.db('create-asset',url,data,{overwrite:false,rename:false});
+      const asset=await store.info(url,true);
+      const result=await store.source(asset);
+      if(result.revision!==sha(data)||!asset.imported)throw Error('Inspect graph import and source before retrying.');
+      return {...plan,uuid:asset.uuid,revision:result.revision};
+    }
     if (action === 'animation.inspect' || action === 'animation.sample') {
       const t = await clip(p.asset);
       if (p.time !== undefined && p.time < 0) throw new Error('Sample time cannot be negative.');
@@ -84,7 +100,9 @@ function createAnimation({ request, project, dispatch }) {
     }
     if (action === 'spine.configure') {
       const asset = await store.info(p.asset), meta = await scene('spineRead', [asset.uuid]);
-      if (!meta.loaded || meta.compatible === false || meta.textures.some(t => !t.uuid || !t.width || !t.height)) throw new Error('Spine skeleton failed compatibility/runtime/texture checks. Inspect the asset and import logs.');
+      if (!meta.loaded || meta.compatible!==true || meta.versionVerified===false || !meta.textures?.length ||
+          meta.textures.some(t=>!t.uuid || !t.width || !t.height))
+        throw new Error('Spine compatibility, parse or texture verification incomplete. Inspect spine.inspect first.');
       if (p.skin && !meta.skins.includes(p.skin)) throw new Error(`Spine skin not found: ${p.skin}`);
       if (p.animation && !meta.animations.some(a => a.name === p.animation)) throw new Error(`Spine animation not found: ${p.animation}`);
       const node = await dispatch('node.resolve', { target: p.node });

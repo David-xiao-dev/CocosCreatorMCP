@@ -127,7 +127,10 @@ module.exports = async function runtimeBrowser(p, context) {
       ui:ui?{size:{width:ui.width,height:ui.height},anchor:{x:ui.anchorX,y:ui.anchorY}}:null,
       text:text?{type:label?'cc.Label':'cc.RichText',preview:text.string.slice(0,160),fontSize:text.fontSize,actualFontSize:label?.actualFontSize,font:text.font?._uuid||null,useSystemFont:text.useSystemFont,fontFamily:text.fontFamily,...(rich?{maxWidth:rich.maxWidth}:{}),scope:'Observed runtime renderer state, not glyph-ink bounds or fallback coverage proof.'}:null,
       animation: anim ? anim.clips.filter(Boolean).map(c => { const s = anim.getState(c.name); return { name: c.name, uuid: c._uuid, time: s?.time, duration: s?.duration, playing: s?.isPlaying, paused: s?.isPaused }; }) : null,
-      spine: skeleton ? { animation: skeleton.animation, paused: skeleton.paused, timeScale: skeleton.timeScale, tracks: Array.from({ length: 8 }, (_, i) => { const t = skeleton.getCurrent(i); return t ? { track: i, animation: t.animation?.name, time: t.trackTime, duration: t.animationEnd, loop: t.loop } : null; }).filter(Boolean),
+      spine: skeleton ? { animation: skeleton.animation, paused: skeleton.paused, timeScale: skeleton.timeScale,
+        cached:skeleton.isAnimationCached(),cacheMode:skeleton.animationCacheMode,
+        attachments:skeleton.isAnimationCached()?null:skeleton.skeletonData?.getRuntimeData(true)?.slots?.slice(0,64).map(s=>({slot:s.name,attachment:skeleton.findSlot(s.name)?.getAttachment()?.name||null})),
+        tracks: skeleton.isAnimationCached()?[]:Array.from({ length: 8 }, (_, i) => { const t = skeleton.getCurrent(i); return t ? { track: i, animation: t.animation?.name, time: t.trackTime, duration: t.animationEnd, loop: t.loop } : null; }).filter(Boolean),
         bones: (p.bones || []).map(name => { const b = skeleton.findBone(name); return b ? { name, x: b.x, y: b.y, rotation: b.rotation, worldX: b.worldX, worldY: b.worldY } : { name, missing: true }; }) } : null,
       events: session.events.filter(e => e.seq > (p.after || 0) && e.node === node.uuid).slice(-(p.limit || 30)), latest: session.sequence };
   }
@@ -153,6 +156,7 @@ module.exports = async function runtimeBrowser(p, context) {
     if (!s?.skeletonData) throw new Error('Runtime node has no configured sp.Skeleton.');
     const data = s.skeletonData.getRuntimeData(true);
     if (!data) throw new Error('Spine runtime skeleton failed to load.');
+    if (s.isAnimationCached() && ['attachment','mix','queue','play'].includes(p.action)) throw new Error('Use realtime Spine for track listeners, mixing and attachments.');
     if (p.animation && !data.animations.some(a => a.name === p.animation)) throw new Error('Spine animation not found.');
     if (p.skin && !data.skins.some(a => a.name === p.skin)) throw new Error('Spine skin not found.');
     const track = p.track || 0;
@@ -166,7 +170,8 @@ module.exports = async function runtimeBrowser(p, context) {
     } else if (p.action === 'attachment') {
       if (!p.slot || !s.findSlot(p.slot) || p.attachment === undefined) throw new Error('A valid slot and attachment or null are required.');
       if (p.attachment && !s.getAttachment(p.slot,p.attachment)) throw new Error('Unknown attachment.');
-      s.setAttachment(p.slot,p.attachment);
+      if(p.attachment===null)s.findSlot(p.slot).setAttachment(null);
+      else s.setAttachment(p.slot,p.attachment);
       if ((s.findSlot(p.slot).getAttachment()?.name ?? null) !== p.attachment) throw new Error('Attachment readback mismatch.');
     } else if (p.action === 'skin') { if (!p.skin) throw new Error('Spine skin is required.'); s.setSkin(p.skin); s.setSlotsToSetupPose(); }
     else if (p.action === 'mix') {

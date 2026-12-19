@@ -65,6 +65,34 @@
 ]
 ```
 
+### v1.8.0 展示台与运行时采样
+
+默认工具仍为四个。模型与画面检查用 cocos_observe，修改、开启采样和真实输入用 cocos_execute。调用顺序由项目选择。参数签名可通过 cocos_catalog 的 brief 查询。
+
+| 操作 | 用法 |
+| --- | --- |
+| render.model | 指定 asset。GLB 和 glTF 2.0 返回网格、槽位、骨骼、剪辑和问题。FBX 仅查询导入子资产。完整子资产和依赖列表用 detail=full。 |
+| render.inspect | 传 windowId、node 和 camera，读取实际渲染器、共享材质、相机可见层和视锥。遮挡、颜色效果需要另用 ui.image 或 ui.compare 检查。 |
+| render.material | 针对独立 .mtl 第一通道已有的数值、布尔或十六进制颜色参数。默认指定 node、slot、asset 和新 url 创建副本。shared=true 时只传源资产和修改项，先检查 users。预演后用 expectedRevision 和 dryRun=false 应用。共享修改有 asset.restore 备份，副本绑定有场景检查点，恢复场景不会删除新资产。 |
+| animation.createGraph | 指定两个已导入的剪辑 idle、use 和新的 .animgraph 路径 url。默认使用布尔变量 use，duration 控制两向过渡。预演通过后再传 dryRun=false。已有图不会被覆盖。animation.graph 可以查看运行时状态与修改变量。 |
+| runtime.monitor | 指定运行窗口和物理节点。dimension 取 3d 或 2d，另可指定 controller 和 audio。返回 id 后可以立即进行真实交互。 |
+| runtime.recording | 用 windowId 与 id 查询采样进度。默认只取首末样本、事件和汇总，samples=true 返回时间线。时间窗结束自动移除本次监听，重开窗口或开始下一轮后旧记录失效。 |
+
+在样例中点击 Examine relic 进入展示台后，可用以下批次。示例窗口号要替换为本次预览的 windowId。
+
+```json
+{
+  "steps": [
+    {"id":"start","op":"runtime.monitor","params":{"windowId":6,"node":"Gallery/Relic","controller":"Gallery/Relic/Spin","audio":"Gallery/Relic","durationMs":5000}},
+    {"id":"try","op":"runtime.clickNode","params":{"windowId":6,"node":"Canvas/Exhibit/Try"},"output":"none"},
+    {"id":"drag","op":"runtime.drag","params":{"windowId":6,"node":"Canvas/Exhibit/Turn","to":"Canvas/Exhibit/Right"},"output":"none"},
+    {"id":"read","op":"runtime.recording","params":{"windowId":6,"id":{"$ref":"start#/id"}}}
+  ]
+}
+```
+
+首次查询可能仍在采样。用返回的 id 再查，检查 done、reason、dropped 和接触对象。physicsUpdates 统计引擎的 AFTER_PHYSICS 回调次数。声音播放证据来自 AudioSource，无法测量扬声器输出。
+
 ### v1.7.0 工程诊断和场景分页
 
 以下参数可通过 cocos_observe 调用。用 cocos_catalog 查询完整参数。组件批次最多 100 项，场景和诊断每页最多 500 项。

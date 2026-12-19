@@ -84,10 +84,46 @@ async function spineRead(cc, uuid) {
   const versionPair = v => typeof v === 'string' && v.match(/^\d+\.\d+/)?.[0];
   const engineVersion = versionPair(cc.sp.SPINE_VERSION);
   const binaryMatch = engineVersion && versionPair(sourceVersion) ? engineVersion === versionPair(sourceVersion) : null;
+  const texturesValid=!!asset.textures.length && asset.textures.every(t=>t?._uuid && t.width && t.height);
+  const versionVerified=(compatible ?? binaryMatch)===true && !!versionPair(sourceVersion);
   return { uuid, runtimeVersion: cc.sp.SPINE_VERSION, sourceVersion, compatible: compatible ?? binaryMatch, loaded: !!runtime, binary: !version,
+    parsed:!!runtime,versionVerified,texturesValid,displayVerified:false,ready:!!runtime && versionVerified && texturesValid,
+    cacheModes:Object.keys(cc.sp.Skeleton.AnimationCacheMode||{}).filter(k=>isNaN(Number(k))),
     animations: runtime?.animations?.map(a => ({ name: a.name, duration: a.duration })) || [], skins: runtime?.skins?.map(s => s.name) || [],
     bones: runtime?.bones?.map(b => b.name) || [], slots: runtime?.slots?.map(s => s.name) || [], events: runtime?.events?.map(e => e.name) || [],
+    setupAttachments:runtime?.slots?.map(s=>({slot:s.name,attachment:s.attachmentName||null}))||[],
     textures: asset.textures.map((t, i) => ({ name: asset.textureNames[i], uuid: t?._uuid || null, width: t?.width, height: t?.height })),
     note: 'Runtime parse and direct textures are checked. Binary version requires a compatible binary resource; null compatibility is not a successful version check.' };
 }
-module.exports = { animationSerialize, animationRead, spineRead };
+async function graphSerialize(cc,serialize,p){
+  const [Graph,Motion,Condition]=['AnimationGraph','ClipMotion','UnaryCondition'].map(k=>cc.js.getClassByName('cc.animation.'+k));
+  if(!Graph||!Motion||!Condition||!cc.animation?.VariableType)throw Error('Missing native animation graph classes.');
+  const graph=new Graph();
+  graph.addVariable(p.variable,cc.animation.VariableType.BOOLEAN,false);
+  const layer=graph.addLayer();
+  layer.name='Base';
+  const machine=layer.stateMachine;
+  const states=[];
+  for(const [name,id] of [['Idle',p.idle],['Use',p.use]]){
+    const clip=await load(cc,id);
+    if(!(clip instanceof cc.AnimationClip))throw Error('Expected AnimationClip for '+name);
+    const state=machine.addMotion();
+    state.name=name;
+    const motion=new Motion();
+    motion.clip=clip;
+    state.motion=motion;
+    states.push(state);
+  }
+  machine.connect(machine.entryState,states[0]);
+  for(let i=0;i<2;i++){
+    const t=machine.connect(states[i],states[1-i]);
+    t.duration=p.duration;
+    t.exitConditionEnabled=false;
+    const condition=new Condition();
+    condition.operand.variable=p.variable;
+    condition.operator=i?Condition.Operator.FALSY:Condition.Operator.TRUTHY;
+    t.conditions.push(condition);
+  }
+  return serialize(graph);
+}
+module.exports = { animationSerialize, animationRead, spineRead, graphSerialize };
