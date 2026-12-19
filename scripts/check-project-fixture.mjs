@@ -1,0 +1,41 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {createAnalysis} from '../extension/project-analysis.cjs';
+const compiler=process.argv[2];
+if(!compiler||!path.isAbsolute(compiler))throw Error('Supply absolute path to Creator typescript/lib/typescript.js');
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'mcp-creator-'));
+const write=(file,data)=>{fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true});fs.writeFileSync(path.join(root,file),data)};
+const analysis=createAnalysis({project:()=>root,compiler,dispatch:async()=>({logs:[]})});
+try{
+  write('tsconfig.json',JSON.stringify({extends:'./temp/base.json',include:['assets/**/*.ts','temp/declarations/*.ts']}));
+  write('temp/base.json',JSON.stringify({compilerOptions:{baseUrl:'..',paths:{'@shop/*':['assets/*']},target:'ES2020'}}));
+  write('temp/declarations/cc.d.ts','declare module "cc" {}');
+  write('assets/buy.ts',"import {price} from '@shop/price';export const result=250-price;");
+  write('assets/price.ts',"export const price='100';");
+  const scan=()=>analysis.analyze({mode:'project',asset:'db://assets/price.ts'});
+  const broken=await scan();
+  assert.equal(broken.diagnostics[0].code,2363);
+  assert.equal(broken.diagnostics[0].related[0].file,'assets/price.ts');
+  assert.ok(broken.affected.includes('assets/buy.ts'));
+  write('assets/price.ts','export const price=100;');
+  const clean=await scan();
+  assert.ok(clean.passed);
+  assert.ok(clean.scanned.reused>0);
+  assert.ok(!fs.existsSync(path.join(root,'assets/buy.js')));
+  fs.unlinkSync(path.join(root,'temp/declarations/cc.d.ts'));
+  const missing=await scan();
+  assert.equal(missing.environment,'incomplete');
+  assert.equal(missing.passed,false);
+  for(const id of ['A','B'])write('assets/'+id+'.ts',"@ccclass('Shop') class "+id+" {}");
+  const duplicate=await analysis.analyze({mode:'validate',limit:1});
+  assert.equal(duplicate.issues[0].rule,'script.duplicate-class');
+  assert.ok(duplicate.next);
+  write('assets/Foo.prefab','[]');
+  await assert.rejects(analysis.analyze({mode:'validate',cursor:duplicate.next}),/cursor/);
+  console.log('PASS tsconfig extends, aliases, related location, noEmit, missing declarations, duplicate classes and stale cursor');
+}finally{
+  analysis.dispose();
+  fs.rmSync(root,{recursive:true,force:true});
+}

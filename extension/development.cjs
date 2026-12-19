@@ -4,9 +4,10 @@ function createDevelopment({ request }) {
   const scene = (method, args) => request('scene', 'execute-scene-script', { name: 'cocos-creator-mcp', method, args });
   const tree = () => request('scene', 'query-node-tree');
   const resolve = async target => resolveNode(await tree(), target);
-  async function component(target, type) {
-    const node = await resolve(target);
-    const dump = await request('scene', 'query-node', node.uuid);
+  async function component(target, type, batch) {
+    const node = batch?resolveNode(batch.tree,target):await resolve(target);
+    const dump = batch?.nodes.get(node.uuid) || await request('scene', 'query-node', node.uuid);
+    batch?.nodes.set(node.uuid,dump);
     const matches = (dump?.__comps__ || []).map((dump, index) => ({ dump, index })).filter(c => c.dump.type === type || c.dump.cid === type || c.dump.value?.uuid?.value === type);
     if (matches.length !== 1) throw new Error(`Expected one ${type} component on ${node.path || node.name}; found ${matches.length}. Use its component UUID when multiple match.`);
     return { node, ...matches[0] };
@@ -91,9 +92,18 @@ function createDevelopment({ request }) {
       const n = await resolve(p.target); return { uuid: n.uuid, path: n.path, name: n.name, active: n.active, components: n.components || [], scene: (await tree()).uuid };
     }
     if (action === 'component.properties') {
-      const t = await component(p.node, p.component);
-      const props = Object.entries(t.dump.value).filter(([k, v]) => !k.startsWith('_') && !['uuid', 'node', 'name'].includes(k) && v?.type);
-      return { node: t.node.uuid, component: t.dump.value.uuid.value, type: t.dump.type, properties: Object.fromEntries(props.filter(([k]) => !p.names?.length || p.names.includes(k)).map(([k, v]) => [k, { type: v.type, value: decode(v), readonly: !!v.readonly, ...(v.isArray ? { isArray: true } : {}), ...(v.enumList ? { enumList: v.enumList } : {}) }])) };
+      if(p.batch?p.node||p.component:!p.node||!p.component)throw Error('Use node + component or batch.');
+      const batch=p.batch?{tree:await tree(),nodes:new Map()}:undefined;
+      const items=[];
+      for(const q of p.batch||[p]){
+        const t=await component(q.node,q.component,batch);
+        const names=q.names||p.names;
+        const props=Object.entries(t.dump.value).filter(([k,v])=>!k.startsWith('_') && !['uuid','node','name'].includes(k) && v?.type && (!names?.length || names.includes(k)));
+        const properties=Object.fromEntries(props.map(([k,v])=>[k,p.valuesOnly?decode(v):{type:v.type,value:decode(v),readonly:!!v.readonly,...(v.isArray?{isArray:true}:{}),...(v.enumList?{enumList:v.enumList}:{})}]));
+        items.push({node:t.node.uuid,component:t.dump.value.uuid.value,type:t.dump.type,properties});
+      }
+      if(batch && (await tree()).uuid!==batch.tree.uuid)throw Error('Scene changed during component read.');
+      return batch?{scene:batch.tree.uuid,items}:items[0];
     }
     if (action === 'component.patch') {
       const t = await component(p.node, p.component), hierarchy = await tree();

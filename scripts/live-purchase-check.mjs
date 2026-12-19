@@ -7,7 +7,8 @@ const arg=name=>process.argv.includes(name)?process.argv[process.argv.indexOf(na
 if(!arg('--project'))throw Error('Specify --project <disposable InventoryDemo project> with v1.6 InventoryActions.ts');
 const client=new BridgeClient(arg('--project'));
 const call=async(op,p={})=>(await client.call(op,p)).result;
-const dir=new URL('../artifacts/versions/v1.6.0/',import.meta.url);
+const {version}=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url)));
+const dir=new URL('../artifacts/versions/v'+version+'/',import.meta.url);
 await fs.mkdir(dir,{recursive:true});
 const save=(name,data)=>fs.writeFile(new URL(name,dir),data);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));

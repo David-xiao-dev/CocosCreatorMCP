@@ -1,6 +1,6 @@
 {
   "name": "cocos-creator-mcp",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "type": "module",
   "description": "Source-available Cocos Creator editor control with compact MCP tools and native workflows",
@@ -29,6 +29,8 @@
     "demo:inventory": "node scripts/create-inventory-demo.mjs",
     "test:live:inventory": "node scripts/live-inventory-check.mjs",
     "test:live:purchase": "node scripts/live-purchase-check.mjs",
+    "test:live:project": "node scripts/live-project-check.mjs",
+    "benchmark:scene": "node scripts/benchmark-scene.mjs",
     "test:live": "node scripts/live-check.mjs",
     "test:live:studio": "node scripts/live-studio-check.mjs",
     "android:debug": "node scripts/android-debug.mjs",

@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {operations} from '../src/operations.mjs';
-const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),project=path.join(root,'test-project');
+const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),project=process.argv.includes('--project')?path.resolve(process.argv[process.argv.indexOf('--project')+1]):path.join(root,'test-project');
 const tasks=[
   {op:'spine.inspect',params:{asset:'db://assets/MCP_WorkflowAssets/robot.json'},fields:['/uuid','/loaded','/compatible']},
   {op:'animation.inspect',params:{asset:'db://assets/MCP_WorkflowAssets/Motion.anim'},fields:['/assetUuid','/duration','/speed']},

@@ -95,6 +95,7 @@ const design = require('./ui-design.cjs').createDesign({request:(...args)=>reque
 const request = (pkg, message, ...args) => Editor.Message.request(pkg, message, ...args);
 const studio = createStudio({ request, dispatch, project: () => Editor.Project.path });
 const projectTools = require('./project-tools.cjs').createProjectTools({request,dispatch,project:()=>Editor.Project.path});
+const scenePages = require('./scene-pages.cjs').createPages();
 const checkpoints = new Map();
 function readCheckpoint(p) {
   const entry = checkpoints.get(p.resumeId);
@@ -354,7 +355,10 @@ async function dispatch(action, p, capture) {
       if (p.context === 'scene') return request('scene', 'execute-scene-script', { name: 'cocos-creator-mcp', method: 'execute', args: [p.code, p.args || {}] });
       return clean(await new AsyncFunction('Editor', 'require', 'args', p.code)(Editor, require, p.args || {}));
     }
-    case 'scene.tree': return request('scene', 'query-node-tree', ...(p.uuid ? [p.uuid] : []));
+    case 'scene.tree': {
+      const tree=await request('scene','query-node-tree',...(p.uuid?[p.uuid]:[]));
+      return p.fields||p.cursor||p.limit||p.since?scenePages.page(tree,p,Editor.Project.path):tree;
+    }
     case 'scene.open': {
       if (await request('scene', 'query-dirty')) throw new Error('The current scene has unsaved edits. Save it explicitly before switching scenes.');
       const uuid = p.asset.startsWith('db://') ? await request('asset-db', 'query-uuid', p.asset) : p.asset;
@@ -560,6 +564,8 @@ exports.load = async function () {
   console.log('[Cocos MCP] Local bridge ready for project:', Editor.Project.path);
 };
 exports.unload = async function () {
+  projectTools.dispose();
+  scenePages.invalidate();
   try {
     await Promise.all([httpService?.close(), bridge?.close()]);
   } finally {
@@ -664,9 +670,9 @@ exports.methods = {
     if (!template) throw new Error('Unknown template.');
     return { steps: [{ id: 'ui', op: 'ui.build', params: { template: id, dryRun: true } }] };
   },
-  onSceneReady(...args) { bridge?.event('scene.ready', args); },
+  onSceneReady(...args) { scenePages.invalidate(); bridge?.event('scene.ready', args); },
   onSceneSave(...args) { bridge?.event('scene.saved', args); },
-  onCompiled(...args) { bridge?.event('programming.compiled', args); },
+  onCompiled(...args) { scenePages.invalidate(); projectTools.invalidate(); bridge?.event('programming.compiled', args); },
   onBuildChanged(...args) { bridge?.event('builder.taskChanged', args); },
-  onAssetChanged(...args) { resources.invalidate(); bridge?.event('asset.changed', args); },
+  onAssetChanged(...args) { scenePages.invalidate(); projectTools.invalidate(); resources.invalidate(); bridge?.event('asset.changed', args); },
 };

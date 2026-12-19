@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- Check TypeScript projects in a cancellable no-emit process. Link diagnostics to declarations, indexed components and saved asset references.
+- Add project validation and optional project-aware script fix previews. Keep the source hash, backup and readback checks.
+- Read paged scene subtrees, changed rows and removed UUIDs. Batch component properties and optionally return values only. See [validation](docs/versions/v1.7.0.md).
+
 ## 1.6.0
 
 - Add runtime component fields, simultaneous checks, numeric deltas, stable frames and failure crops. Sample frame intervals, draw calls and heap size in owned previews.

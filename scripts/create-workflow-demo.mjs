@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {BridgeClient} from '../src/client.mjs';
 import {emptyScene} from './lib/empty-scene.mjs';
 import {robotPng,atlas,skeleton,motion,tree,probeScript} from '../examples/animation-spine/fixture.mjs';
-const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))), project=path.join(root,'test-project');
+const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))), project=process.argv.includes('--project')?path.resolve(process.argv[process.argv.indexOf('--project')+1]):path.join(root,'test-project');
 const c=new BridgeClient(project),call=async(a,p={})=>(await c.call(a,p)).result;
 const db=(message,...args)=>call('editor.request',{package:'asset-db',message,args});
 const req=(message,...args)=>call('editor.request',{package:'scene',message,args});

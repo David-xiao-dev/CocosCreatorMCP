@@ -836,7 +836,7 @@
     "action": "script.diagnose",
     "name": "script_diagnose",
     "domain": "script",
-    "description": "Creator TypeScript single-file transpile diagnostics with positions. No project type checking.",
+    "description": "Fast single .ts transpile. mode=project checks tsconfig and dependencies without emitting files. Optional asset selects reverse impact and registration details.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -846,10 +846,100 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1000
+        },
+        "mode": {
+          "default": "file",
+          "type": "string",
+          "enum": [
+            "file",
+            "project"
+          ]
+        },
+        "jobId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "timeoutMs": {
+          "default": 20000,
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "project.validate",
+    "name": "project_validate",
+    "domain": "project",
+    "description": "Check saved scene and Prefab references, scripts and button handlers. Optional asset filters findings. Repeat with cursor for more.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "jobId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "timeoutMs": {
+          "default": 20000,
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "project.cancel",
+    "name": "project_cancel",
+    "domain": "project",
+    "description": "Cancel one active project analysis by caller-supplied jobId. Use alone.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         }
       },
       "required": [
-        "asset"
+        "jobId"
       ],
       "additionalProperties": false
     }
@@ -899,6 +989,29 @@
             ],
             "additionalProperties": false
           }
+        },
+        "mode": {
+          "default": "file",
+          "type": "string",
+          "enum": [
+            "file",
+            "project"
+          ]
+        },
+        "expectedProject": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "jobId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "timeoutMs": {
+          "default": 20000,
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
         }
       },
       "required": [
@@ -4222,25 +4335,62 @@
       "properties": {
         "node": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 1000
         },
         "component": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 1000
         },
         "names": {
           "maxItems": 40,
           "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 1000
           }
+        },
+        "batch": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "node": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "component": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "names": {
+                "maxItems": 40,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
+              }
+            },
+            "required": [
+              "node",
+              "component"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "valuesOnly": {
+          "default": false,
+          "type": "boolean"
         }
       },
-      "required": [
-        "node",
-        "component"
-      ],
       "additionalProperties": false
     }
   },
@@ -4921,14 +5071,45 @@
     "action": "scene.tree",
     "name": "scene_tree",
     "domain": "scene",
-    "description": "Read the open scene node hierarchy, optionally rooted at uuid. Query object dumps with node_inspect before setting properties.",
+    "description": "Legacy nested tree by default. limit, fields, cursor or since (prior revision) enables flat subtree pages with UUID, parent and sibling index. Reuse options on subsequent pages.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "uuid": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "since": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "fields": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "name",
+              "active",
+              "components",
+              "prefab",
+              "path",
+              "layer"
+            ]
+          }
         }
       },
       "additionalProperties": false

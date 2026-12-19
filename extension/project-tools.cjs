@@ -45,8 +45,15 @@ function scanStrings(root, target) {
 function createProjectTools(context) {
   const { dispatch,project }=context;
   const store=createStore(context);
-  const actions=new Set(['script.diagnose','script.fix','asset.impact','asset.quarantine','asset.migrate','prefab.nesting']);
+  const analysis=require('./project-analysis.cjs').createAnalysis(context);
+  const actions=new Set(['script.diagnose','script.fix','project.validate','project.cancel','asset.impact','asset.quarantine','asset.migrate','prefab.nesting']);
   async function run(action,p) {
+    if(action==='project.cancel')return analysis.cancel(p.jobId);
+    if(action==='project.validate'||(action==='script.diagnose' && p.mode==='project')){
+      const asset=p.asset?(await store.info(p.asset,true)).url:undefined;
+      return analysis.analyze({...p,asset,mode:action==='project.validate'?'validate':'project'});
+    }
+    if(action==='script.diagnose' && !p.asset)throw Error('Supply a script asset or mode=project.');
     if (action==='prefab.nesting') {
       const queue=[{asset:p.asset,depth:0}], seen=new Set(), nodes=[];
       while(queue.length && nodes.length<p.limit) {
@@ -126,6 +133,24 @@ function createProjectTools(context) {
       }
       if(Buffer.byteLength(next)>1024*1024 || analyze(ts,asset.file,next).length) throw new Error('Proposed script is oversized or still has diagnostics.');
       const expectedAfter=sha(next);
+      const beforeLines=text.split(/\r?\n/),afterLines=next.split(/\r?\n/);
+      let first=0;
+      while(first<beforeLines.length && beforeLines[first]===afterLines[first])first++;
+      report.patch={line:first+1,before:beforeLines.slice(first,first+8),after:afterLines.slice(first,first+8)};
+      if(p.mode==='project'){
+        report.scope='Project type check and saved asset impact. Verify Creator registration after import.';
+        const args={...p,asset:asset.url};
+        const before=await analysis.analyze(args);
+        const checked=await analysis.analyze(args,{file:asset.url.slice(5),text:next});
+        if(before.revision!==checked.revision || (p.expectedProject && p.expectedProject!==before.revision))
+          throw Error('Project revision changed. Preview again.');
+        const schema=classes=>JSON.stringify(classes?.map(c=>[c.name,c.fields]));
+        const schemaChanged=schema(before.classes)!==schema(checked.classes);
+        report.review={expectedProject:before.revision,affected:before.affected,schemaChanged,diagnostics:checked.diagnostics,
+          issues:checked.issues,canApply:checked.passed&&!schemaChanged};
+        if(!p.dryRun && (!p.expectedProject || !report.review.canApply))
+          throw Error('Preview with mode=project first. Resolve diagnostics or migrate serialized fields manually.');
+      }
       if(p.dryRun || next===text) return {...report,dryRun:p.dryRun,expectedAfter,changed:false,proposed:next};
       await store.clean();
       await store.expect(asset,revision);
@@ -134,7 +159,8 @@ function createProjectTools(context) {
         await store.db('save-asset',asset.uuid,next);
         await store.expect(asset,expectedAfter);
       } catch(error) { throw new Error(error.message+'. Inspect script and backup '+backup.backupId); }
-      return {...backup,revision:expectedAfter,previous:revision,changed:true,diagnostics:[],scope:report.scope};
+      return {...backup,revision:expectedAfter,previous:revision,changed:true,diagnostics:[],scope:report.scope,
+        ...(report.review?{review:report.review,next:'Recheck project and registration after Creator recompiles.'}:{})};
     }
     const users=new Set();
     for(const id of [asset.uuid,...Object.values(asset.subAssets||{}).map(a=>a.uuid)]) {
@@ -151,6 +177,6 @@ function createProjectTools(context) {
     const move=await dispatch('asset.move',{asset:asset.uuid,url:destination,expectedRevision:p.expectedRevision,dryRun:p.dryRun});
     return {move,restore:{asset:asset.uuid,url:asset.url,expectedRevision:revision},deleted:false};
   }
-  return {actions,run};
+  return {actions,run,dispose:analysis.dispose,invalidate:analysis.invalidate};
 }
 module.exports={createProjectTools,analyze,scanStrings};

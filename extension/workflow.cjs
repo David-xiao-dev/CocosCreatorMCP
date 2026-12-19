@@ -85,6 +85,9 @@ function preflight(steps, catalog, completed = new Map()) {
     const operation = catalog.find(op => op.action === step.op);
     if (!operation) throw new Error(`Unknown operation: ${step.op}`);
     if (step.op === 'workflow.cancel' && steps.length !== 1) throw new Error('Use workflow.cancel alone.');
+    if (step.op === 'project.cancel' && steps.length !== 1) throw new Error('Use project.cancel alone.');
+    if (step.op === 'script.diagnose' && !step.params?.asset && step.params?.mode!=='project') throw Error('Supply a script asset or mode=project.');
+    if (step.op === 'component.properties' && (step.params?.batch ? step.params.node || step.params.component : !step.params?.node || !step.params?.component)) throw Error('Supply node and component, or batch.');
     if (step.op === 'workflow.resume') {
       const p = step.params || {};
       if (p.taskId ? p.resumeId !== undefined : !p.resumeId || !p.failedId || p.inputs) throw new Error('Supply taskId or resumeId with failedId.');
@@ -134,6 +137,16 @@ function defaults(schema, value, root = schema) {
   return value;
 }
 function compact(action, value) {
+  if((action==='scene.tree' && value?.revision) || (action==='component.properties' && value?.items))return value;
+  if(['script.diagnose','project.validate'].includes(action) && value?.scanned){
+    const {affected,classes,skipped,...report}=value;
+    return {...report,skipped:summary(skipped),...(affected?{affected:summary(affected)}:{}),
+      ...(classes?{classes:summary(classes.map(c=>({name:c.name,methods:c.methods.length,fields:Object.keys(c.fields)})))}:{})};
+  }
+  if(action==='script.fix' && value?.proposed){
+    const {proposed,...brief}=value;
+    return {...brief,sourceAvailable:true};
+  }
   if(action==='runtime.properties')return value;
   if(['runtime.assert','runtime.waitFor'].includes(action) && value?.passed && value.checks)
     return {passed:true,actual:value.checks.map(c=>summary(c.actual)),stableFrames:value.stableFrames,elapsedMs:value.elapsedMs};

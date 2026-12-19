@@ -1,6 +1,6 @@
 # 产品方向与验收路线
 
-[v1.6.0](versions/v1.6.0.md) 已验证同帧断言、购买存档和精简回包。下一项为 [v1.7.0 跨文件诊断和工程读取](versions/v1.7.0.md)。详见[版本计划](versions/README.md)和[覆盖记录](COVERAGE.md)。
+[v1.7.0](versions/v1.7.0.md) 已验证跨文件诊断与场景增量读取。下一项为 [v1.8.0 的 3D 展示台](versions/v1.8.0.md)。详见[版本计划](versions/README.md)和[覆盖记录](COVERAGE.md)。
 
 ## 历史路线与需求基线
 

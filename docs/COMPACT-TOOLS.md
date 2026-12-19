@@ -65,6 +65,30 @@
 ]
 ```
 
+### v1.7.0 工程诊断和场景分页
+
+以下参数可通过 cocos_observe 调用。用 cocos_catalog 查询完整参数。组件批次最多 100 项，场景和诊断每页最多 500 项。
+
+```json
+{"op":"scene.tree","params":{"fields":["name","active"],"limit":100}}
+```
+
+保持 uuid、fields 和 since 不变，用 next 作为 cursor 读完所有页。保存 revision，下次用 since 只取变化。按 uuid 更新 nodes 中的行，按 removed 移除节点，再用 parent 和 index 重建顺序。首次读完再切换基线。最近 6 个快照保留在内存中。切换场景、重新编译或导入资源后需要从第一页重读。撤销造成的可见字段变化也会改变版本。仅传 uuid 或空参数仍使用旧的嵌套结构。
+
+```json
+{"op":"component.properties","params":{"valuesOnly":true,"batch":[{"node":"Canvas/Inventory/Coins","component":"cc.Label","names":["string"]},{"node":"Canvas/Inventory","component":"InventoryActions","names":["caption"]}]}}
+```
+
+```json
+{"op":"script.diagnose","params":{"mode":"project","asset":"db://assets/InventoryActions.ts","limit":10}}
+```
+
+省略 mode 保留单文件快速转译。工程模式读取 tsconfig 和 Creator 声明，不生成 JS。asset 可省略，指定时附关联文件和注册证据。通过 detail=full 读取完整方法和引用列表。环境缺失、注册异常和编译日志要分别检查。耗时任务可传自选 UUID 作为 jobId，再通过另一批次单独执行 project.cancel 并传相同 jobId。可设置 timeoutMs。
+
+project.validate 按已保存文件检查场景、Prefab、类、事件和资源。按需传 asset、limit 与 cursor，检查 skipped 和 scope。动态加载候选需要人工确认。诊断翻页会重新检查摘要，工程发生变化时从头查询。
+
+用 cocos_execute 的 script.fix 传 mode=project、asset、expectedRevision 和 replacements，先保留 dryRun=true。检查 patch、review.affected、review.canApply，完整源码用 output=full。应用时加入 expectedProject，取值为预演的 review.expectedProject。序列化字段结构变化需自行迁移，写入成功后重新诊断并验证注册和运行时行为。旧版文件模式只检查转译。工程预检和场景恢复不提供跨文件事务。
+
 ### v1.6.0 按需读取
 
 - 查询 `cocos_catalog` 时加 `brief:true` 只列操作名。搭配 op 或 ops 返回简版参数签名，问号表示可选。省略 brief 可查看完整约束和默认值。

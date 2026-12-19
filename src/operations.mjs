@@ -69,9 +69,18 @@ const vector = z.object({ x: z.number(), y: z.number(), z: z.number() }).strict(
 const prefabAsset = z.string().min(1);
 const prefabRevision = z.string().regex(/^[0-9a-f]{64}$/);
 const revision = z.string().regex(/^[0-9a-f]{64}$/);
-tool('script_diagnose','Creator TypeScript single-file transpile diagnostics with positions. No project type checking.',{asset:resource},'script.diagnose',true);
+const job={jobId:z.string().uuid().optional(),timeoutMs:z.number().int().min(100).max(60000).default(20000)};
+const page={limit:z.number().int().min(1).max(500).default(50),cursor:resource.optional()};
+tool('script_diagnose','Fast single .ts transpile. mode=project checks tsconfig and dependencies without emitting files. Optional asset selects reverse impact and registration details.',{
+  asset:resource.optional(),mode:z.enum(['file','project']).default('file'),...job,...page
+},'script.diagnose',true);
+tool('project_validate','Check saved scene and Prefab references, scripts and button handlers. Optional asset filters findings. Repeat with cursor for more.',{
+  asset:resource.optional(),...job,...page
+},'project.validate',true);
+tool('project_cancel','Cancel one active project analysis by caller-supplied jobId. Use alone.',{jobId:z.string().uuid()},'project.cancel');
 tool('script_fix','Insert unambiguous missing punctuation or apply unique literal replacements. Requires clean transpilation, SHA256, backup and source readback. Defaults to preview.',{
-  asset:resource,expectedRevision:revision,dryRun:previewOnly,replacements:z.array(z.object({find:resource,replace:z.string().max(10000)}).strict()).max(30).optional()
+  asset:resource,expectedRevision:revision,dryRun:previewOnly,replacements:z.array(z.object({find:resource,replace:z.string().max(10000)}).strict()).max(30).optional(),
+  mode:z.enum(['file','project']).default('file'),expectedProject:revision.optional(),...job
 },'script.fix');
 tool('asset_impact','Inspect native users including subassets and bounded string reference candidates. Computed paths may be missed.',{asset:resource},'asset.impact',true);
 tool('asset_quarantine','Move unused source to a reversible quarantine URL within assets. Requires clean reference scan. Does not permanently delete.',{asset:resource,expectedRevision:revision,dryRun:previewOnly},'asset.quarantine');
@@ -209,7 +218,9 @@ tool('preview_status', 'Read a dedicated MCP preview window: load state, canvas 
 }, 'preview.status', true);
 tool('node_resolve', 'Resolve a project node by UUID, exact Canvas/Panel path or unique name. Rejects ambiguous names and editor helper nodes. Returns a compact identity and component list.', { target: z.string().min(1).max(500) }, 'node.resolve', true);
 tool('component_properties', 'Read plain component properties and types without full inspector metadata. node accepts UUID/path/unique name; component accepts registered type or component UUID. Use names to return only needed fields.', {
-  node: z.string().min(1), component: z.string().min(1), names: z.array(z.string().min(1)).max(40).optional(),
+  node: resource.optional(), component: resource.optional(), names: z.array(resource).max(40).optional(),
+  batch:z.array(z.object({node:resource,component:resource,names:z.array(resource).max(40).optional()}).strict()).min(1).max(100).optional(),
+  valuesOnly:z.boolean().default(false),
 }, 'component.properties', true);
 tool('component_patch', 'Set 1–40 public top-level component properties using plain values and installed inspector types. References: {$node:"Canvas/Panel"}, {$component:{node:"path",type:"cc.Label"}}, {$asset:"db://assets/..."}, {uuid:"..."}, null to clear. Checks all fields/references before edits; one undo group, readback and best-effort restoration on error. Not a whole-scene transaction. dryRun makes no edits.', {
   node: z.string().min(1), component: z.string().min(1), properties: jsonObject, dryRun: z.boolean().default(false),
@@ -268,7 +279,10 @@ tool('editor_request', 'Invoke any installed Creator message. Discover its exact
 tool('editor_script', 'Run an async JavaScript function body in the editor main process (Editor, require, args) or scene process (cc, Editor, require, args). Full local trust, no sandbox. Explicitly return plain JSON; never return engine/native objects. Direct scene engine mutations may bypass undo/dirty tracking; prefer native messages, then verify and save.', {
   context: z.enum(['main', 'scene']), code: z.string().min(1).max(500_000), args: jsonObject.default({}),
 }, 'editor.script');
-tool('scene_tree', 'Read the open scene node hierarchy, optionally rooted at uuid. Query object dumps with node_inspect before setting properties.', { uuid: z.string().optional() }, 'scene.tree', true);
+tool('scene_tree','Legacy nested tree by default. limit, fields, cursor or since (prior revision) enables flat subtree pages with UUID, parent and sibling index. Reuse options on subsequent pages.',{
+  uuid:resource.optional(),limit:z.number().int().min(1).max(500).optional(),cursor:page.cursor,since:revision.optional(),
+  fields:z.array(z.enum(['name','active','components','prefab','path','layer'])).max(6).optional()
+},'scene.tree',true);
 tool('scene_open', 'Open an existing .scene asset by db:// URL or asset UUID. Refuses if current scene has unsaved edits.', { asset: z.string().min(1) }, 'scene.open');
 tool('scene_save', 'Save the current scene and check its dirty state. Untitled scenes may require a Save As dialog; prefer opening an existing scene first.', {}, 'scene.save');
 tool('node_inspect', 'Get the full Creator inspector dump for a node or component. Use dump types/paths to update properties.', { uuid: z.string().min(1), kind: z.enum(['node', 'component']).default('node') }, 'node.inspect', true);
