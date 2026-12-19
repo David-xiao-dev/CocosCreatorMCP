@@ -32,6 +32,10 @@ test('compact MCP has four discoverable tools, validates readonly access, execut
   assert.equal(schema.inputSchema.properties.name.type, 'string');
   const schemas = JSON.parse((await call('cocos_catalog', { ops: ['animation.create','spine.configure','build.start'] })).content[0].text);
   assert.equal(schemas.operations.length,3);
+  const short=await call('cocos_catalog',{ops:['runtime.waitFor','runtime.properties'],brief:true});
+  assert.match(JSON.parse(short.content[0].text).operations[0].params,/checks\?/);
+  const names=await call('cocos_catalog',{domain:'runtime',brief:true});
+  assert.ok(JSON.parse(names.content[0].text).operations.includes('runtime.properties'));
   assert.equal((await call('cocos_catalog', { ops: ['build.start','invented.op'] })).isError,true);
   assert.equal((await call('cocos_catalog', { op:'build.start', ops:['build.start'] })).isError,true);
   assert.equal((await call('cocos_observe', { op: 'node.create', params: { name: 'A' } })).isError, true);
@@ -46,6 +50,16 @@ test('compact MCP has four discoverable tools, validates readonly access, execut
   const requestId=JSON.parse(batch.content[0].text).requestId;
   const recovered=await call('cocos_observe',{op:'operation.result',params:{requestId},detail:'full'});
   assert.equal(JSON.parse(recovered.content[0].text).result.result.steps[0].result,'node-1');
+  const lean=await call('cocos_execute',{reply:'last',steps:[
+    {id:'n',op:'node.create',params:{name:'Lean'}},
+    {id:'i',op:'node.inspect',params:{uuid:{$ref:'n#'}}}
+  ]});
+  const receipt=JSON.parse(lean.content[0].text);
+  assert.equal(receipt.result.completed,2);
+  assert.equal(receipt.result.steps.length,1);
+  assert.equal(receipt.result.steps[0].result.uuid,'node-1');
+  const replay=await call('cocos_observe',{op:'operation.result',params:{requestId:receipt.requestId},detail:'full'});
+  assert.deepEqual(JSON.parse(replay.content[0].text).result.result.steps,[{id:'n',op:'node.create',result:'node-1'}]);
   const check={op:'ui.compare',params:{windowId:1,baselineId:'b125ef12-85fd-4460-957a-c21d2e0a1a39'}};
   const diagnostic=await call('cocos_observe',check);
   assert.ok(!diagnostic.isError);

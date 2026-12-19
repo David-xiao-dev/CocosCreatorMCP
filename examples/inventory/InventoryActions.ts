@@ -1,8 +1,22 @@
-import { _decorator, Component, Label, ResolutionPolicy, screen, view, Vec3 } from 'cc';
+import { _decorator, Component, Label, Node, ResolutionPolicy, screen, view, Vec3, sys } from 'cc';
 const { ccclass, property } = _decorator;
 
 @ccclass('InventoryActions')
 export class InventoryActions extends Component {
+    static readonly mcpFields = ['coins','potions','saved','transactions','slot','loaded','open','toggles','ready','cleared'];
+    coins = 250;
+    potions = 0;
+    transactions = 0;
+    toggles = 0;
+    slot = '';
+    loaded = false;
+    saved = false;
+    ready = false;
+    open = true;
+    cleared = false;
+    private fault = '';
+    private pending = false;
+
     @property(Label)
     caption: Label | null = null;
 
@@ -16,9 +30,54 @@ export class InventoryActions extends Component {
         }
         screen.on('window-resize', this.scheduleFit, this);
         this.scheduleFit();
+        if (typeof location !== 'undefined') this.setupTest(new URLSearchParams(location.search));
+    }
+
+    private get key() { return 'cocos-mcp.inventory.test.v1.' + this.slot; }
+    private setupTest(args: URLSearchParams) {
+        const id = args.get('testSlot') || '';
+        if (!/^[a-f0-9-]{36}$/.test(id)) return;
+        this.slot = id;
+        if (args.get('clearSlot') === '1') {
+            sys.localStorage.removeItem(this.key);
+            this.cleared = sys.localStorage.getItem(this.key) == null;
+            return;
+        }
+        this.fault = args.get('fault') || '';
+        const raw = sys.localStorage.getItem(this.key);
+        if (raw) {
+            const state = JSON.parse(raw);
+            this.coins = state.coins;
+            this.potions = state.potions;
+            this.loaded = this.saved = true;
+        }
+        this.text('Details/Name','Tide Potion');
+        this.text('Details/Type','RARE     /     POTION');
+        this.refresh();
+        this.node.getChildByName('Purse')!.on(Node.EventType.TOUCH_END, this.toggle, this);
+        this.ready = true;
+    }
+
+    private text(path: string, text: string) {
+        this.node.getChildByPath(path)!.getComponent(Label)!.string = text;
+    }
+
+    private refresh() {
+        this.text('Coins',String(this.coins));
+        this.text('Items/View/Content/Item01','01     Tide Potion   x' + this.potions);
+        this.text('Buy/Text',this.coins < 100 ? 'Not enough coins' : 'Buy    /    100 coins');
+    }
+
+    private toggle() {
+        this.open = !this.open;
+        for (const name of ['Items','Ledger','Category','Capacity','ScrollHint','Details','Buy']) {
+            this.node.getChildByName(name)!.active = this.open;
+        }
+        this.toggles++;
     }
 
     onDestroy() {
+        this.node.getChildByName('Purse')?.off(Node.EventType.TOUCH_END, this.toggle, this);
         screen.off('window-resize', this.scheduleFit, this);
     }
 
@@ -74,6 +133,26 @@ export class InventoryActions extends Component {
     }
 
     onBuy() {
+        if (this.slot) {
+            if (!this.ready || this.pending || this.coins < 100 || this.fault === 'disabled') return;
+            if (this.fault === 'exception') throw new Error('InventoryActions sample purchase failure');
+            if (this.fault === 'display') { this.text('Coins','150'); return; }
+            this.pending = true;
+            this.saved = false;
+            this.coins -= 100;
+            this.potions++;
+            this.transactions++;
+            this.refresh();
+            this.scheduleOnce(() => {
+                if (this.fault !== 'storage') {
+                    const raw = JSON.stringify({coins:this.coins,potions:this.potions});
+                    sys.localStorage.setItem(this.key, raw);
+                    this.saved = sys.localStorage.getItem(this.key) === raw;
+                }
+                this.pending = false;
+            }, 0.35);
+            return;
+        }
         if (this.caption) this.caption.string = 'Selected';
     }
 }

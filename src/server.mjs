@@ -12,15 +12,25 @@ const client = new BridgeClient(arg('--project') || process.env.COCOS_PROJECT_PA
 const profile = arg('--tools') || 'compact';
 if (!['compact', 'legacy'].includes(profile)) throw new Error('--tools must be compact or legacy.');
 function createServer() {
-const scenePolicy = "Check status controls.sceneFirst before editing. When enabled, author ALL UI as persistent editable Creator scene or prefab nodes. Never generate pages from code, including via external file tools. Scripts may bind existing nodes and game logic. Save and inspect the scene. ";
-const server = new McpServer({ name: 'cocos-creator', version }, {
-  instructions: scenePolicy + (profile === 'compact'
-    ? 'Control the configured Creator 3.8.8 project. Start cocos_status, then cocos_catalog to discover operations and request schemas only for the operations needed. Use cocos_execute for sequential batches with result references {$ref:"stepId#/path"}; never invent op names. cocos_observe is read-only and returns images for editor.screenshot. Prefer native operations; inspect properties before writing. Batches stop on failure and are not atomic. Schema dryRun is not runtime verification. Verify state before saving. After a timeout inspect operation.status with the returned requestId; never replay writes blindly. Scene snapshots are bounded structural comparisons, not backups. UI coordinates are content DIP; OS dialogs/external apps are outside this bridge.'
-    : 'Creator 3.8.8 legacy profile. Start editor_status. Inspect before editing and save explicitly. After timeout check editor_operation_status before retry. Generic scripts have full local editor privileges. UI input requires readback verification.'),
+const server = new McpServer({ name:'cocos-creator',version }, {
+  instructions: profile==='compact'
+    ? 'Creator 3.8.8. Check cocos_status for project controls. Discover unknown operations via cocos_catalog (brief first, exact schemas as needed). Batch dependencies with $ref. Prefer fields and reply=last for low token use. After timeout inspect operation.status before retrying writes. Verify before saving. Preview coordinates use DIP.'
+    : 'Creator 3.8.8. Check editor_status and project controls. Inspect before saving. Check editor_operation_status before retrying a timed-out write.'
 });
 const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 function result(value) { return { content: [{ type: 'text', text: JSON.stringify(value) }] }; }
+function brief(entry) {
+  const type=(schema,depth=0)=>{
+    if(schema.enum)return schema.enum.join('|');
+    if(schema.anyOf || schema.oneOf)return (schema.anyOf||schema.oneOf).map(s=>type(s,depth)).join('|');
+    if(schema.type==='array')return '['+type(schema.items||{},depth+1)+']';
+    if(schema.properties && depth<3)return '{'+Object.entries(schema.properties).map(([k,v])=>
+      k+(schema.required?.includes(k)?'':'?')+':'+type(v,depth+1)).join(',')+'}';
+    return schema.type||'any';
+  };
+  return {op:entry.action,readOnly:entry.readOnly,params:type(entry.inputSchema)};
+}
 function register(name, description, schema, annotations, handler) {
   server.registerTool(name, { description, inputSchema: schema, annotations }, async args => {
     try { return await handler(args); }
@@ -39,7 +49,8 @@ if (profile === 'legacy') {
   });
 } else {
   register('cocos_status', 'Check the configured project, bridge and Creator version. Also reports enabled controls and recent operation counts.', z.object({}).strict(), read, async () => result(await client.call('status')));
-  register('cocos_catalog', 'Discover operations offline. List concise names; request op or up to 12 ops for exact schemas in one call. Tool count is not capability coverage.', z.object({
+  register('cocos_catalog', 'Discover operations offline. op or ops returns schemas. brief=true returns names or short signatures (? optional).', z.object({
+    brief:z.boolean().optional(),
     query: z.string().max(100).optional(), domain: z.string().optional(), op: z.string().optional(), ops: z.array(z.string().min(1)).min(1).max(12).optional(),
     offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(50).default(30),
   }).strict(), read, async p => {
@@ -48,17 +59,26 @@ if (profile === 'legacy') {
       const entries = (p.ops || [p.op]).map(action => {
         const entry = catalog.find(op => op.action === action);
         if (!entry) throw new Error(`Unknown operation: ${action}. Search cocos_catalog first.`);
-        return entry;
+        return p.brief ? brief(entry) : entry;
       });
       return result(p.ops ? { operations: entries } : entries[0]);
     }
     const matches = catalog.filter(op => (!p.domain || op.domain === p.domain) && (!p.query || `${op.action} ${op.description}`.toLowerCase().includes(p.query.toLowerCase())));
-    return result({ total: matches.length, offset: p.offset, domains: [...new Set(catalog.map(op => op.domain))], operations: matches.slice(p.offset, p.offset + p.limit).map(op => ({ op: op.action, readOnly: op.readOnly, description: op.description.split('. ')[0] })), next: p.offset + p.limit < matches.length ? p.offset + p.limit : null });
+    const page=matches.slice(p.offset,p.offset+p.limit);
+    const next=p.offset+page.length<matches.length?p.offset+page.length:null;
+    if(p.brief)return result({total:matches.length,operations:page.map(op=>op.action),next});
+    return result({ total: matches.length, offset: p.offset, domains: [...new Set(catalog.map(op => op.domain))], operations: page.map(op => ({ op: op.action, readOnly: op.readOnly, description: op.description.split('. ')[0] })), next });
   });
   const step = z.object({ id: z.string().regex(/^[A-Za-z][\w-]{0,39}$/), op: z.string().min(1), params: z.record(z.string(), z.unknown()).default({}), fields: z.array(z.string()).max(30).optional(), output: z.enum(['summary', 'full', 'none']).default('summary'), onCheckFailure: z.enum(['stop','report']).optional() }).strict();
-  register('cocos_execute', 'Execute 1–100 steps. Result refs: {$ref:"create#"} or {$ref:"inspect#/uuid/value"}. Failure stops later edits, earlier edits remain. Only ui.compare and ui.adaptationTest accept onCheckFailure=report. dryRun validates without editing. Set persistent=true to journal a task. Discover it via workflow.history. Cancel via workflow.cancel alone. Check operation.result before retrying.', z.object({ steps: z.array(step).min(1).max(100), dryRun: z.boolean().default(false), persistent:z.boolean().optional() }).strict(), write, async p => {
+  register('cocos_execute', 'Batch 1-100 steps. Ref {$ref:"id#/path"}. Failure stops later steps, earlier edits remain. reply=last keeps last output and warnings. dryRun validates. persistent journals tasks.', z.object({ steps: z.array(step).min(1).max(100), dryRun: z.boolean().default(false), persistent:z.boolean().optional(),reply:z.enum(['all','last']).optional() }).strict(), write, async p => {
     preflight(p.steps, catalog);
-    const output = await client.call('workflow.execute', p);
+    const {reply,...workflow}=p;
+    const output = await client.call('workflow.execute', workflow);
+    if(reply==='last' && !p.dryRun && Array.isArray(output.result.steps)){
+      const r=output.result;
+      r.steps=r.steps.filter((s,i)=>i===r.steps.length-1 || s.outputWarning);
+      if(r.failed && r.failedChecks)r.failedChecks=r.failedChecks.filter(f=>f.id!==r.failed.id);
+    }
     return { ...(outcome('workflow.execute', output.result) === 'failed' ? { isError: true } : {}), ...result(output) };
   });
   register('cocos_observe', 'Run a read-only catalog operation. params follow its discovered schema. Summary by default; use fields (JSON pointers) or detail=full for precise dumps. editor.screenshot returns image content. Mutating operations are rejected.', z.object({

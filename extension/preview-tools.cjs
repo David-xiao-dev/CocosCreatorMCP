@@ -36,6 +36,7 @@ function cropPixels(bounds, viewport, image) {
 function createPreviewTools({ windows, dispatch, runtime, imagePath }) {
   const images = new Map();
   const heatmaps=new Map();
+  const failures=new Map();
   const actions = new Set(['runtime.assert','runtime.waitFor','runtime.drag','runtime.clickNode','ui.adaptationTest','ui.compare','ui.capture','ui.image']);
   async function run(action,p) {
     const { windowId, node } = p;
@@ -43,21 +44,77 @@ function createPreviewTools({ windows, dispatch, runtime, imagePath }) {
     if (!win || win.isDestroyed()) throw new Error('Expected an owned game preview.');
     const read = (op,node) => runtime(op,{windowId,node});
     if (action==='runtime.assert' || action==='runtime.waitFor') {
-      const deadline=Date.now()+(action==='runtime.waitFor'?p.timeoutMs:0);
-      let reason;
+      const started=Date.now(), timeout=action==='runtime.waitFor'?(p.timeoutMs??5000):0;
+      const checks=(p.checks||[p]).map(c=>({node:c.node||node,component:c.component??p.component,path:c.path,
+        operator:c.operator||'equals',expected:c.expected,from:c.from,tolerance:c.tolerance}));
+      if(p.checks && (p.path!==undefined||p.expected!==undefined||p.from!==undefined||p.tolerance!==undefined||p.operator && p.operator!=='equals'))
+        throw Error('Use checks or path + expected, not both.');
+      for(const c of checks) {
+        if(!c.path || c.expected===undefined)throw Error('Supply path + expected or checks.');
+        if((c.from!==undefined || c.tolerance!==undefined || ['gte','lte'].includes(c.operator)) &&
+          (typeof c.expected!=='number'||c.operator==='contains'))throw Error('Numeric comparison needs a numeric expected value.');
+      }
+      const needed=p.stableFrames||1, legacy=!p.checks && !p.component && needed===1;
+      let stable=0,last,reason,evidence=[],target=node;
       do {
+        let sample;
         try {
-          const actual=pointer(await read('runtime.inspect',node),p.path);
-          const ok = p.operator==='equals' ? actual===p.expected :
-            p.operator==='contains' ? (typeof actual==='string' || Array.isArray(actual)) && actual.includes(p.expected) :
-            typeof actual==='number' && typeof p.expected==='number' && (p.operator==='gte'?actual>=p.expected:actual<=p.expected);
-          if (ok) return { passed:true,node,path:p.path,actual };
-          reason='actual='+JSON.stringify(actual)?.slice(0,300);
-        } catch (error) { reason=error.message; }
-        if (Date.now()>=deadline) break;
-        await wait(100);
-      } while (true);
-      throw new Error('Assertion failed '+node+p.path+' '+reason);
+          sample=legacy?{values:[pointer(await read('runtime.inspect',node),p.path)]}:
+            await runtime('runtime.sample',{windowId,checks});
+        }catch(error){
+          if(!/not ready|found 0\.|Cannot find module.*cc|System is not defined/i.test(error.message))throw error;
+          sample={pending:error.message};
+        }
+        reason=sample.pending;
+        if(reason)stable=0;
+        else {
+          evidence=checks.map((c,i)=>{
+            const actual=sample.values[i], expected=c.expected, t=c.tolerance||0;
+            const v=c.from===undefined?actual:typeof actual==='number'?actual-c.from:NaN;
+            const numeric=typeof v==='number' && typeof expected==='number';
+            const passed=c.operator==='equals'?(numeric?Math.abs(v-expected)<=t:v===expected):
+              c.operator==='contains'?(typeof v==='string'||Array.isArray(v)) && v.includes(expected):
+              numeric && (c.operator==='gte'?v>=expected-t:v<=expected+t);
+            return {...c,actual,passed};
+          });
+          const failed=evidence.find(x=>!x.passed);
+          target=failed?.node||node;
+          if(failed)stable=0;
+          else if(!last || last.scene!==sample.scene || sample.frame!==last.frame) {
+            stable=last && last.scene===sample.scene && sample.frame===last.frame+1?stable+1:1;
+          }
+          last=sample;
+          if(stable>=needed)return legacy?{passed:true,node,path:p.path,actual:evidence[0].actual}:
+            {passed:true,node,stableFrames:stable,elapsedMs:Date.now()-started,frame:sample.frame,checks:evidence};
+        }
+        const left=started+timeout-Date.now();
+        if(left<=0)break;
+        await wait(Math.min(left,stable?3:75));
+      }while(true);
+      if(!evidence.length)evidence=checks.map(c=>({...c,passed:false,unavailable:true}));
+      const detail={node:target,elapsedMs:Date.now()-started,stableFrames:stable,requiredFrames:needed,reason,checks:evidence};
+      try {
+        const status=await dispatch('preview.status',{windowId,limit:8});
+        detail.logs=status.logs.filter(l=>l.level>=2 || ['warning','error'].includes(l.level)).slice(-3)
+          .map(l=>({...l,message:l.message.slice(0,240)}));
+        detail.droppedLogs=status.droppedLogs;
+      }catch{}
+      try {
+        const hit=await read('ui.hitTest',target);
+        const frame=await win.webContents.capturePage();
+        const crop=cropPixels(hit.bounds,hit,frame.getSize());
+        if(crop.width*crop.height<=4096000){
+          const id=randomUUID();
+          if(failures.size>=4)failures.delete(failures.keys().next().value);
+          failures.set(id,{windowId,png:frame.crop(crop).toPNG()});
+          detail.failureId=id;
+        }
+      }catch{}
+      const failed=evidence.filter(c=>!c.passed);
+      const error=Error('Assertion failed '+JSON.stringify({...detail,checks:(failed.length?failed:evidence).slice(0,3)}));
+      error.code='ASSERTION_FAILED';
+      error.evidence=detail;
+      throw error;
     }
     if (action==='ui.adaptationTest') {
       const original=win.getBounds(), results=[];
@@ -86,9 +143,9 @@ function createPreviewTools({ windows, dispatch, runtime, imagePath }) {
       return { passed:results.every(r=>r.passed), results, scope:'Browser viewport samples only' };
     }
     if (['ui.capture','ui.compare','ui.image'].includes(action)) {
-      if(action==='ui.image' && p.heatmapId) {
-        const saved=heatmaps.get(p.heatmapId);
-        if(!saved || saved.windowId!==windowId)throw new Error('Unknown/expired heatmap.');
+      if(action==='ui.image' && (p.heatmapId||p.failureId)) {
+        const saved=p.failureId?failures.get(p.failureId):heatmaps.get(p.heatmapId);
+        if(!saved || saved.windowId!==windowId)throw new Error('Unknown/expired preview image.');
         return {mimeType:'image/png',data:saved.png.toString('base64')};
       }
       const target=node?await read('ui.hitTest',node):null;

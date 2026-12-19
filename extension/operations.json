@@ -2504,7 +2504,7 @@
     "action": "runtime.performance",
     "name": "runtime_performance",
     "domain": "runtime",
-    "description": "Sample game FPS, current draw calls and available JS heap.",
+    "description": "Measure actual engine frames, frame intervals, draw calls, heap and node counts. Optional raw samples.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2519,11 +2519,72 @@
           "default": 1000,
           "type": "integer",
           "minimum": 100,
+          "maximum": 10000
+        },
+        "warmupMs": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
           "maximum": 5000
+        },
+        "intervalMs": {
+          "default": 250,
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 5000
+        },
+        "samples": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
         "windowId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "runtime.properties",
+    "name": "runtime_properties",
+    "domain": "runtime",
+    "description": "Read selected public data from one component. Uses static mcpFields or serialized fields. No getters.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "component": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "fields": {
+          "minItems": 1,
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        }
+      },
+      "required": [
+        "windowId",
+        "node",
+        "component",
+        "fields"
       ],
       "additionalProperties": false
     }
@@ -2669,7 +2730,7 @@
     "action": "runtime.assert",
     "name": "runtime_assert",
     "domain": "runtime",
-    "description": "Assert a runtime.inspect field using JSON pointer (e.g. /active or /label). waitFor polls until matched or timeout.",
+    "description": "Check path + expected or simultaneous checks[] with optional node overrides. Component paths read public fields. Numeric from compares actual minus from. waitFor supports consecutive engine frames.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2681,6 +2742,11 @@
           "maximum": 9007199254740991
         },
         "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "component": {
           "type": "string",
           "minLength": 1,
           "maxLength": 1000
@@ -2707,13 +2773,73 @@
             "number",
             "null"
           ]
+        },
+        "from": {
+          "type": "number"
+        },
+        "tolerance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "checks": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "node": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "component": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "path": {
+                "type": "string",
+                "format": "starts_with",
+                "pattern": "^\\/.*"
+              },
+              "operator": {
+                "default": "equals",
+                "type": "string",
+                "enum": [
+                  "equals",
+                  "contains",
+                  "gte",
+                  "lte"
+                ]
+              },
+              "expected": {
+                "type": [
+                  "string",
+                  "boolean",
+                  "number",
+                  "null"
+                ]
+              },
+              "from": {
+                "type": "number"
+              },
+              "tolerance": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "path",
+              "expected"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
         "windowId",
-        "node",
-        "path",
-        "expected"
+        "node"
       ],
       "additionalProperties": false
     }
@@ -2722,7 +2848,7 @@
     "action": "runtime.waitFor",
     "name": "runtime_waitFor",
     "domain": "runtime",
-    "description": "Assert a runtime.inspect field using JSON pointer (e.g. /active or /label). waitFor polls until matched or timeout.",
+    "description": "Check path + expected or simultaneous checks[] with optional node overrides. Component paths read public fields. Numeric from compares actual minus from. waitFor supports consecutive engine frames.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2734,6 +2860,11 @@
           "maximum": 9007199254740991
         },
         "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "component": {
           "type": "string",
           "minLength": 1,
           "maxLength": 1000
@@ -2761,18 +2892,84 @@
             "null"
           ]
         },
+        "from": {
+          "type": "number"
+        },
+        "tolerance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "checks": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "node": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "component": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "path": {
+                "type": "string",
+                "format": "starts_with",
+                "pattern": "^\\/.*"
+              },
+              "operator": {
+                "default": "equals",
+                "type": "string",
+                "enum": [
+                  "equals",
+                  "contains",
+                  "gte",
+                  "lte"
+                ]
+              },
+              "expected": {
+                "type": [
+                  "string",
+                  "boolean",
+                  "number",
+                  "null"
+                ]
+              },
+              "from": {
+                "type": "number"
+              },
+              "tolerance": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "path",
+              "expected"
+            ],
+            "additionalProperties": false
+          }
+        },
         "timeoutMs": {
           "default": 5000,
           "type": "integer",
           "minimum": 1,
           "maximum": 20000
+        },
+        "stableFrames": {
+          "default": 1,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
         }
       },
       "required": [
         "windowId",
-        "node",
-        "path",
-        "expected"
+        "node"
       ],
       "additionalProperties": false
     }
@@ -2808,7 +3005,7 @@
     "action": "ui.image",
     "name": "ui_image",
     "domain": "ui",
-    "description": "Get a viewport, projected node crop or cached comparison heatmap as PNG via cocos_observe.",
+    "description": "Get a viewport, node, heatmapId or assertion failureId as PNG via cocos_observe.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2825,6 +3022,11 @@
           "maxLength": 1000
         },
         "heatmapId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "failureId": {
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -3517,7 +3719,7 @@
     "action": "build.preview",
     "name": "build_preview",
     "domain": "build",
-    "description": "Verify successful owned build, serve only its artifacts on loopback and open in a sandboxed MCP game window. Reuses owned preview. Loaded does not prove game-ready; inspect runtime, console and screenshot. Server stops on extension unload or build.stopServer.",
+    "description": "Serve an owned Web build on loopback. Reopen the same runId to retain its origin until build.stopServer. Optional query parameters.",
     "readOnly": false,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3543,6 +3745,16 @@
         "testEvidence": {
           "default": false,
           "type": "boolean"
+        },
+        "query": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 256
+          }
         }
       },
       "required": [
@@ -3907,6 +4119,16 @@
         "fitViewport": {
           "default": false,
           "type": "boolean"
+        },
+        "query": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 256
+          }
         }
       },
       "additionalProperties": false

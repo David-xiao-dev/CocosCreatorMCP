@@ -1,15 +1,15 @@
 'use strict';
 // Fixed browser-side adapter. Serialized arguments are data, never script text.
-module.exports = async function runtimeBrowser(p) {
-  const cc = window.System?.import ? await window.System.import('cc') : window.cc;
+module.exports = async function runtimeBrowser(p, context) {
+  const cc = context?.cc || (window.System?.import ? await window.System.import('cc') : window.cc);
   if (!cc?.director?.getScene()) throw new Error('Game engine/scene is not ready.');
-  const root = cc.director.getScene(), nodes = [];
+  const root = context?.root || cc.director.getScene(), nodes = context?.nodes || [];
   function visit(n, path, depth) {
     if (nodes.length >= 5000 || depth > 100) throw new Error('Runtime hierarchy exceeds supported bounds.');
     nodes.push({ node: n, path });
     for (const child of n.children) visit(child, path ? `${path}/${child.name}` : child.name, depth + 1);
   }
-  visit(root, '', 0);
+  if (!context) visit(root, '', 0);
   if (p.op === 'runtime.tree') {
     return { scene: root.uuid, total: nodes.length, nodes: nodes.slice(p.offset, p.offset + p.limit).map(({ node, path }) => ({
       uuid: node.uuid, path, name: node.name, active: node.activeInHierarchy,
@@ -17,11 +17,28 @@ module.exports = async function runtimeBrowser(p) {
     })) };
   }
   if (p.op === 'runtime.performance') {
-    const start = performance.now(), frames = cc.director.getTotalFrames();
-    await new Promise(resolve => setTimeout(resolve, p.durationMs));
-    const elapsedMs = performance.now() - start;
-    return { elapsedMs, fps: (cc.director.getTotalFrames() - frames) * 1000 / elapsedMs,
-      heapBytes: performance.memory?.usedJSHeapSize ?? null, drawCalls: cc.director.root?.device?.numDrawCalls ?? null, nodes: nodes.length };
+    if(p.warmupMs)await new Promise(resolve=>setTimeout(resolve,p.warmupMs));
+    const start=performance.now(), frames=cc.director.getTotalFrames(), times=[], samples=[];
+    let prev;
+    const frame=()=>{const t=performance.now();if(prev!=null)times.push(t-prev);prev=t};
+    const sample=()=>samples.push({ms:Math.round(performance.now()-start),frames:cc.director.getTotalFrames()-frames,
+      heapBytes:performance.memory?.usedJSHeapSize??null,drawCalls:cc.director.root?.device?.numDrawCalls??null});
+    const event=cc.Director?.EVENT_AFTER_DRAW;
+    if(event)cc.director.on(event,frame);
+    const timer=setInterval(sample,p.intervalMs||250);
+    try{sample();await new Promise(resolve=>setTimeout(resolve,p.durationMs));sample()}
+    finally{clearInterval(timer);if(event)cc.director.off(event,frame)}
+    if(cc.director.getScene()!==root)throw Error('Scene changed during sampling.');
+    const elapsedMs=performance.now()-start, last=samples.at(-1);
+    const startNodes=nodes.length;
+    nodes.length=0;
+    visit(root,'',0);
+    times.sort((a,b)=>a-b);
+    const percentile=q=>times[Math.ceil(q*times.length)-1]??null;
+    return {elapsedMs,warmupMs:p.warmupMs||0,viewport:{width:innerWidth,height:innerHeight},fps:last.frames*1000/elapsedMs,
+      frameMs:{p50:percentile(.5),p95:percentile(.95),p99:percentile(.99)},heapBytes:last.heapBytes,drawCalls:last.drawCalls,
+      startNodes,nodes:nodes.length,available:{frameMs:!!times.length,heapBytes:last.heapBytes!==null,drawCalls:last.drawCalls!==null},
+      sampleCount:samples.length,...(p.samples?{samples}:{})};
   }
   let matches = nodes.filter(n => n.node.uuid === p.node);
   if (!matches.length) matches = nodes.filter(n => n.path === p.node?.replace(/^\//, '') || n.node.name === p.node);

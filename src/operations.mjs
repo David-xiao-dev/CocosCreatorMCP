@@ -130,21 +130,33 @@ tool('animation_sample', 'Evaluate native clip curves at a time without modifyin
 tool('animation_bind', 'Attach/reuse Animation or SkeletalAnimation and bind an imported clip (including model subassets), preserving existing clips. Optionally set default clip and playOnLoad. Native typed edits; save scene explicitly. This does not verify all animated target paths or business event handlers.', {node:resource,asset:resource,skeletal:z.boolean().default(false),defaultClip:z.boolean().default(true),playOnLoad:z.boolean().default(true)}, 'animation.bind');
 const runtimeWindow = z.number().int().positive();
 const game = {windowId:runtimeWindow};
+const previewQuery = z.record(z.string(),z.string().max(256)).optional();
 const gameNode = {...game,node:resource};
 tool('runtime_tree','List actual running game nodes and component types by page.',{...game,offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(500).default(100)},'runtime.tree',true);
-tool('runtime_performance','Sample game FPS, current draw calls and available JS heap.',{...game,durationMs:z.number().int().min(100).max(5000).default(1000)},'runtime.performance',true);
+tool('runtime_performance','Measure actual engine frames, frame intervals, draw calls, heap and node counts. Optional raw samples.',{
+  ...game,durationMs:z.number().int().min(100).max(10000).default(1000),warmupMs:z.number().int().min(0).max(5000).default(0),
+  intervalMs:z.number().int().min(50).max(5000).default(250),samples:z.boolean().default(false)
+},'runtime.performance',true);
+tool('runtime_properties','Read selected public data from one component. Uses static mcpFields or serialized fields. No getters.',{
+  ...gameNode,component:resource,fields:z.array(z.string().min(1).max(120)).min(1).max(64)
+},'runtime.properties',true);
 tool('ui_hit_test','Project the runtime UI center into preview DIP and test engine hits, viewport and likely blockers. Check business outcome separately.',gameNode,'ui.hitTest',true);
 tool('runtime_click_node','Click a runtime UI node center. Optional verify waits for an observed change to the expected scalar. Blocks ambiguous or already satisfied checks.',{
   ...gameNode,verify:z.object({node:resource,path:z.string().startsWith('/'),expected:scalar,timeoutMs:z.number().int().min(100).max(15000).default(2000)}).strict().optional()
 },'runtime.clickNode');
 tool('runtime_drag','Drag from a runtime UI node to another visible node.',{...gameNode,to:resource,steps:z.number().int().min(2).max(60).default(12),durationMs:z.number().int().min(50).max(5000).default(500)},'runtime.drag');
-for(const op of ['assert','waitFor']) tool('runtime_'+op,'Assert a runtime.inspect field using JSON pointer (e.g. /active or /label). waitFor polls until matched or timeout.',{
-  ...gameNode,path:z.string().startsWith('/'),operator:z.enum(['equals','contains','gte','lte']).default('equals'),
-  expected:z.union([z.string(),z.boolean(),z.number(),z.null()]),...(op==='waitFor'?{timeoutMs:z.number().int().min(1).max(20000).default(5000)}:{})
+const observation = {
+  component:resource.optional(),path:z.string().startsWith('/'),operator:z.enum(['equals','contains','gte','lte']).default('equals'),
+  expected:z.union([z.string(),z.boolean(),z.number(),z.null()]),from:z.number().optional(),tolerance:z.number().nonnegative().optional()
+};
+for(const op of ['assert','waitFor']) tool('runtime_'+op,'Check path + expected or simultaneous checks[] with optional node overrides. Component paths read public fields. Numeric from compares actual minus from. waitFor supports consecutive engine frames.',{
+  ...gameNode,...observation,path:observation.path.optional(),expected:observation.expected.optional(),
+  checks:z.array(z.object({node:resource.optional(),...observation}).strict()).min(1).max(32).optional(),
+  ...(op==='waitFor'?{timeoutMs:z.number().int().min(1).max(20000).default(5000),stableFrames:z.number().int().min(1).max(120).default(1)}:{})
 },'runtime.'+op,true);
 const crop = {...game,node:resource.optional()};
 tool('ui_capture','Remember viewport or projected node pixels as a baseline (last four). Use ui.image for PNG.',crop,'ui.capture',true);
-tool('ui_image','Get a viewport, projected node crop or cached comparison heatmap as PNG via cocos_observe.',{...crop,heatmapId:z.string().uuid().optional()},'ui.image',true);
+tool('ui_image','Get a viewport, node, heatmapId or assertion failureId as PNG via cocos_observe.',{...crop,heatmapId:z.string().uuid().optional(),failureId:z.string().uuid().optional()},'ui.image',true);
 tool('ui_compare','Compare a viewport or node to one equal-size baselineId or project PNG reference. Ignore rectangles in crop pixels. Request a heatmapId explicitly.',{
   ...crop,baselineId:z.string().uuid().optional(),reference:localUrl.endsWith('.png').optional(),heatmap:z.boolean().default(false),
   ignore:z.array(z.object({x:z.number().int().nonnegative(),y:z.number().int().nonnegative(),...box}).strict()).max(32).default([]),
@@ -167,7 +179,7 @@ tool('build_start', 'Queue a build (non-Web experimental, export only, no signin
 tool('build_status', 'Read an owned build run by persistent runId and correlate unique native task. Reports native waiting/processing/success/failure/cancel, progress and bounded message. Unknown is not success; accepted/start is not completion.', {runId:z.string().uuid()}, 'build.status', true);
 tool('build_artifacts', 'Require native terminal success, classify Web, mini-game, native resources or packages and inventory the output. Optional per-file SHA256; bounded result. Files existing alone are not gameplay verification; use build.preview and runtime checks.', {runId:z.string().uuid(),hashes:z.boolean().default(false),limit:z.number().int().min(1).max(500).default(30)}, 'build.artifacts', true);
 tool('build_logs', 'Read bounded native build log tail for an owned run. Last 128 KiB, optional substring filter and line limit. No arbitrary filesystem path access.', {runId:z.string().uuid(),filter:z.string().max(200).optional(),limit:z.number().int().min(1).max(200).default(40)}, 'build.logs', true);
-tool('build_preview', 'Verify successful owned build, serve only its artifacts on loopback and open in a sandboxed MCP game window. Reuses owned preview. Loaded does not prove game-ready; inspect runtime, console and screenshot. Server stops on extension unload or build.stopServer.', {runId:z.string().uuid(),width:z.number().int().min(480).max(2560).default(1100),height:z.number().int().min(480).max(1600).default(800),testEvidence:z.boolean().default(false)}, 'build.preview');
+tool('build_preview', 'Serve an owned Web build on loopback. Reopen the same runId to retain its origin until build.stopServer. Optional query parameters.', {runId:z.string().uuid(),width:z.number().int().min(480).max(2560).default(1100),height:z.number().int().min(480).max(1600).default(800),testEvidence:z.boolean().default(false),query:previewQuery}, 'build.preview');
 tool('build_stop_server', 'Stop only this owned build static server. Preserve build files/native task; preview window can be closed separately.', {runId:z.string().uuid()}, 'build.stopServer');
 tool('prefab_inspect', 'Inspect a project subtree/instance: actual prefab root, asset SHA256 revision, dependencies and external Node/Component references. Use UUIDs returned by prefab.open in prefab editing mode.', { node: z.string().min(1) }, 'prefab.inspect', true);
 tool('prefab_validate', 'Validate a project prefab source: serialized object references, AssetDB dependencies and registered classes. Returns SHA256 revision needed by apply/save/restore. Does not prove visual or runtime correctness.', { asset: prefabAsset }, 'prefab.validate', true);
@@ -189,7 +201,7 @@ tool('prefab_restore', 'Restore a prefab backup created by apply/save/restore th
   asset: prefabAsset, backupId: z.string().uuid(), expectedRevision: prefabRevision, dryRun: z.boolean().default(false),
 }, 'prefab.restore');
 tool('preview_open', 'Open/reload this project local Web preview in a dedicated sandboxed Electron window controlled by editor.screenshot and editor.input. Requires a saved scene. Reuses its own preview window. Loaded is not game-ready; inspect screenshot/runtime evidence. testEvidence adds mcp-test=1 for the bundled demo only.', {
-  width: z.number().int().min(240).max(2560).default(1100), height: z.number().int().min(240).max(1600).default(800), testEvidence: z.boolean().default(false),fitViewport:z.boolean().default(false),
+  width: z.number().int().min(240).max(2560).default(1100), height: z.number().int().min(240).max(1600).default(800), testEvidence: z.boolean().default(false),fitViewport:z.boolean().default(false),query:previewQuery,
 }, 'preview.open');
 tool('preview_close', 'Close only a dedicated preview window created by preview.open. Does not close Creator editor windows or external browsers.', { windowId: z.number().int().positive() }, 'preview.close');
 tool('preview_status', 'Read a dedicated MCP preview window: load state, canvas bounds, bounded browser console logs and optional bundled-demo test evidence. DOM/canvas readiness is not proof of working gameplay. Use screenshot and real input. since filters retained logs by timestamp in ms.', {

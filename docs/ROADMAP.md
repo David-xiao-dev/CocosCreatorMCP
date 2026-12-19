@@ -1,6 +1,6 @@
 # 产品方向与验收路线
 
-[v1.5.0](versions/v1.5.0.md) 已验证原生背包、视觉比对和受限布局修正。下一项为 [v1.6.0 运行时购买与存档回归](versions/v1.6.0.md)。详见[版本计划](versions/README.md)和[覆盖记录](COVERAGE.md)。
+[v1.6.0](versions/v1.6.0.md) 已验证同帧断言、购买存档和精简回包。下一项为 [v1.7.0 跨文件诊断和工程读取](versions/v1.7.0.md)。详见[版本计划](versions/README.md)和[覆盖记录](COVERAGE.md)。
 
 ## 历史路线与需求基线
 

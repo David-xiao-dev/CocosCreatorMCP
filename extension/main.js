@@ -15,6 +15,7 @@ const { createTypography } = require('./typography.cjs');
 const { createEditorView } = require('./editor-view.cjs');
 const { createUILayout } = require('./ui-layout.cjs');
 const runtimeBrowser = require('./runtime-browser.cjs');
+const sampleRuntime = require('./runtime-sample.cjs');
 const { connection } = require('./connection.cjs');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 let bridge, httpService, tasks, recovery;
@@ -174,6 +175,7 @@ function menuItems(menu, parent = []) {
 }
 
 async function openPreviewUrl(url, p) {
+  for(const [k,v] of Object.entries(p.query||{}))url.searchParams.set(k,v);
   let win = [...previewWindows.values()].find(w => !w.isDestroyed());
   if (!win) {
     win = new (electron().BrowserWindow)({ width: p.width || 1100, height: p.height || 800, show: true, title: 'Cocos MCP · Game Preview', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
@@ -185,8 +187,9 @@ async function openPreviewUrl(url, p) {
       const details = typeof args[1] === 'number' ? { level: args[1], message: args[2], line: args[3], source: args[4] } : args[1] || args[0];
       const logs = previewLogs.get(id);
       if (!logs) return;
-      logs.push({ time: Date.now(), level: details.level, message: String(details.message || '').slice(0, 2000), line: details.lineNumber ?? details.line, source: details.sourceId ?? details.source });
-      if (logs.length > 200) logs.shift();
+      const redact=s=>String(s||'').replace(/(bearer\s+|(?:token|password|secret|api[_-]?key|authorization)["']?\s*[:=]\s*["']?)([^,;"'\s]+)/gi,'$1[redacted]').replace(/([?&][\w-]+=)[^&\s]*/g,'$1[redacted]');
+      logs.push({ time: Date.now(), level: details.level, message:redact(details.message).slice(0,2000), line: details.lineNumber ?? details.line, source:redact(details.sourceId ?? details.source).split('?')[0] });
+      if (logs.length > 200) {logs.shift();logs.dropped=(logs.dropped||0)+1}
     });
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (event, target) => { if (new URL(target).origin !== previewOrigins.get(id)) event.preventDefault(); });
@@ -236,9 +239,14 @@ async function dispatch(action, p, capture) {
   if (action === 'scene.restore') return recovery.restore(p);
   if (projectTools.actions.has(action)) return projectTools.run(action,p);
   if (previewTools.actions.has(action)) return previewTools.run(action,p);
-  if (['runtime.inspect','runtime.tree','runtime.performance','animation.control','animation.graph','spine.control','ui.hitTest'].includes(action)) {
+  if (['runtime.inspect','runtime.properties','runtime.sample','runtime.tree','runtime.performance','animation.control','animation.graph','spine.control','ui.hitTest'].includes(action)) {
     const win = previewWindows.get(p.windowId);
     if (!win || win.isDestroyed()) throw new Error('Runtime operations require a dedicated MCP preview window.');
+    if(action==='runtime.properties'||action==='runtime.sample') {
+      const result=await win.webContents.executeJavaScript(`(${sampleRuntime})(${JSON.stringify({...p,op:action})},${runtimeBrowser})`);
+      if(action==='runtime.properties' && result.pending)throw Error(result.pending);
+      return result;
+    }
     return win.webContents.executeJavaScript(`(${runtimeBrowser.toString()})(${JSON.stringify({ ...p, op:action, domain: action.split('.')[0] })})`);
   }
   if (action.startsWith('build.')) return build.dispatch(action, p);
@@ -288,6 +296,7 @@ async function dispatch(action, p, capture) {
       const page = await win.webContents.executeJavaScript(`({readyState:document.readyState, canvases:Array.from(document.querySelectorAll('canvas')).map(c=>{const r=c.getBoundingClientRect();return {id:c.id,width:c.width,height:c.height,rect:{x:r.x,y:r.y,width:r.width,height:r.height}}}),testEvidence:document.getElementById('mcp-demo-evidence')?.textContent || null,testClickTargets:document.getElementById('mcp-demo-evidence')?.dataset.clickTargets || null})`);
       const logs = (previewLogs.get(win.id) || []).filter(item => !p.since || item.time >= p.since);
       return { windowId: win.id, url: win.webContents.getURL(), loading: win.webContents.isLoading(), contentBounds: win.getContentBounds(), page, logs: logs.slice(-(p.limit || 30)), totalRetainedLogs: logs.length,
+        droppedLogs:previewLogs.get(win.id)?.dropped||0, omittedLogs:Math.max(0,logs.length-(p.limit||30)),
         note: 'DOM loaded/canvas existence is not game-ready. testEvidence is supplied only by an explicitly instrumented sample. Logs cover this preview window since its latest load.' };
     }
     case 'preview.close': {

@@ -65,6 +65,32 @@
 ]
 ```
 
+### v1.6.0 按需读取
+
+- 查询 `cocos_catalog` 时加 `brief:true` 只列操作名。搭配 op 或 ops 返回简版参数签名，问号表示可选。省略 brief 可查看完整约束和默认值。
+- `cocos_execute` 可传 `reply:"last"`，只显示最后一个已完成步骤的结果和输出警告，仍保留失败步骤、跳过项、恢复编号和请求编号。中间结果可继续通过 $ref 使用。需要多个步骤的原值时用默认 all，并对各步设置 fields 或 output。operation.result 仅短期保留特定操作的标识，无法补取任意原始数据。
+- `cocos_observe` 可用 fields 精确选取 JSON 指针或用 `detail:"full"` 查看原始结果。摘要省略 ui.design 的完整节点计划、ui.hitTest 的逐点采样、preview.status 的普通日志，业务检查按输入顺序返回实际值。要求日志时注意 droppedLogs 和 omittedLogs。
+- `runtime.properties` 通过 windowId、node、component 和 fields 一次读多个字段。组件可以声明 `static readonly mcpFields = ['coins','potions']`，否则读取 Creator 的序列化字段列表。只允许自有数据和有限深度的 JSON，不执行 getter、方法、任意表达式或原型链读取。
+- `runtime.assert` 和 `runtime.waitFor` 可用 checks 同帧检查多个节点。指定 component 时 path 指向公开字段，否则沿用 runtime.inspect 的路径。数值 from 表示以初值计算增量，tolerance 为绝对容差。等待时设置 stableFrames。失败后在原窗口调用 ui.image 并传 failureId 取最近四张失败截图之一。
+- runtime.performance 的 warmupMs、durationMs 和 intervalMs 控制本地采样，samples=true 附带原始序列，缺失指标为 null。预览 query 用于测试参数，避免放入凭据。
+
+以下为 `cocos_execute` 示例，窗口编号取自预览结果。MCP 支持自由组合操作，业务状态、点击顺序和通过条件由调用者决定。
+
+```json
+{
+  "reply": "last",
+  "steps": [
+    {"id":"before","op":"runtime.properties","params":{"windowId":6,"node":"Canvas/Inventory","component":"InventoryActions","fields":["coins"]}},
+    {"id":"buy","op":"runtime.clickNode","params":{"windowId":6,"node":"Canvas/Inventory/Buy"}},
+    {"id":"verify","op":"runtime.waitFor","params":{"windowId":6,"node":"Canvas/Inventory","stableFrames":3,"checks":[
+      {"component":"InventoryActions","path":"/coins","from":{"$ref":"before#/values/coins"},"expected":-100},
+      {"component":"InventoryActions","path":"/saved","expected":true},
+      {"node":"Canvas/Inventory/Coins","path":"/label","expected":"150"}
+    ]}}
+  ]
+}
+```
+
 ### v1.5.0 UI 操作
 
 通过 `cocos_execute` 对 `ui.design`、`ui.list`、`ui.fixLayout` 先预演再应用。使用 `cocos_observe` 读取 `ui.theme`、`ui.capture`、`ui.compare` 或 PNG 图像 `ui.image`。截图不进入批次。示例参数和恢复步骤见 [UI 指南](UI-LAYOUT.md#可编辑背包)。

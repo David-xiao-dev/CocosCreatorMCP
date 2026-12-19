@@ -91,6 +91,16 @@ function preflight(steps, catalog, completed = new Map()) {
     }
     if (['editor.screenshot','ui.image'].includes(step.op)) throw new Error('Screenshots must use cocos_observe, which returns MCP image content.');
     if (step.op === 'ui.compare' && !!step.params?.baselineId === !!step.params?.reference) throw new Error('Expected exactly one baselineId or reference.');
+    if (['runtime.assert','runtime.waitFor'].includes(step.op)) {
+      const p=step.params||{};
+      if (p.checks ? ['path','expected','from','tolerance'].some(k=>p[k]!==undefined) || p.operator && p.operator!=='equals'
+        : !p.path || p.expected===undefined) throw Error('Use either checks or path + expected.');
+      for (const c of p.checks ? (Array.isArray(p.checks)?p.checks:[]) : [p]) {
+        if (!c || isRef(c) || isRef(c.expected) || isRef(c.operator))continue;
+        if ((c.from!==undefined||c.tolerance!==undefined||['gte','lte'].includes(c.operator)) &&
+          (typeof c.expected!=='number'||c.operator==='contains'))throw Error('Numeric comparison needs a numeric expected value.');
+      }
+    }
     if (step.fields !== undefined && (!Array.isArray(step.fields) || step.fields.length > 30 || step.fields.some(p => typeof p !== 'string' || (p !== '' && !p.startsWith('/'))))) throw new Error('fields must contain up to 30 JSON pointers.');
     if (step.output && !['summary', 'full', 'none'].includes(step.output)) throw new Error('Invalid output mode.');
     function scan(value, depth = 0) {
@@ -124,6 +134,22 @@ function defaults(schema, value, root = schema) {
   return value;
 }
 function compact(action, value) {
+  if(action==='runtime.properties')return value;
+  if(['runtime.assert','runtime.waitFor'].includes(action) && value?.passed && value.checks)
+    return {passed:true,actual:value.checks.map(c=>summary(c.actual)),stableFrames:value.stableFrames,elapsedMs:value.elapsedMs};
+  if(action==='ui.hitTest' && value?.samples){
+    const {samples,...main}=value;
+    return {...main,visibleSamples:samples.filter(s=>s.visible).length,sampleCount:samples.length};
+  }
+  if(action==='ui.design' && value?.plan){
+    const {plan,...report}=value;
+    return {...summary(report),planAvailable:true};
+  }
+  if(action==='preview.status' && value?.logs){
+    const {logs,...rest}=value;
+    const relevant=logs.filter(l=>l.level>=2 || ['warning','error'].includes(l.level)).slice(-5);
+    return {...summary(rest),logs:summary(relevant),hiddenLogs:logs.length-relevant.length};
+  }
   if (action === 'component.add' && value?.__comps__) return { uuid: value.uuid?.value, components: value.__comps__.map(c => ({ type: c.type, uuid: c.value?.uuid?.value })) };
   if (action === 'asset.query' && value?.assets) return { ...value, assets: value.assets.map(a => ({ uuid: a.uuid, url: a.url, type: a.type, name: a.name })) };
   return summary(value);

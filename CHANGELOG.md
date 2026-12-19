@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+
+- Add runtime component fields, simultaneous checks, numeric deltas, stable frames and failure crops. Sample frame intervals, draw calls and heap size in owned previews.
+- Add optional short catalog signatures and last-step replies. Preserve full output, result references and explicit field selection.
+- Verify native purchases, reload, persistence, failure evidence and performance in Creator and Web Mobile. See [validation](docs/versions/v1.6.0.md).
+
 ## 1.5.0
 
 - Import annotated UI with `ui.theme`, `ui.design` and `ui.list`. Reimport detects conflicts and supports selected paths. Added a native 24-item inventory demo.

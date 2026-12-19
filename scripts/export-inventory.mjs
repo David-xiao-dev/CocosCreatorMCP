@@ -5,7 +5,8 @@ import { zip } from './zip.mjs';
 const index = process.argv.indexOf('--project');
 if (index<0 || !process.argv[index+1]) throw Error('Use --project <inventory demo project>.');
 const project=path.resolve(process.argv[index+1]);
-const output=new URL('../artifacts/versions/v1.5.0/',import.meta.url);
+const {version}=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url)));
+const output=new URL('../artifacts/versions/v'+version+'/',import.meta.url);
 const entries=[];
 function add(name,data){entries.push({name:'InventoryDemo/'+name,data:Buffer.from(data)})}
 add('package.json',JSON.stringify({name:'InventoryDemo',uuid:randomUUID(),version:'1.0.0',creator:{version:'3.8.8'}},null,2));
