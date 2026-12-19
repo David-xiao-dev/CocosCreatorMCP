@@ -34,7 +34,7 @@ function image(output) {
 if (profile === 'legacy') {
   for (const op of operations.values()) register(op.name, op.description, op.schema, op.readOnly ? read : write, async args => {
     const output = await client.call(op.action, op.convert(args));
-    return op.action === 'editor.screenshot' ? image(output) :
+    return ['editor.screenshot','ui.image'].includes(op.action) ? image(output) :
       { ...result(output), ...(outcome(op.action, output.result) === 'failed' ? { isError:true } : {}) };
   });
 } else {
@@ -67,7 +67,7 @@ if (profile === 'legacy') {
     const op = operations.get(p.op);
     if (!op || !op.readOnly) throw new Error('Use a known read-only operation; edits belong in cocos_execute.');
     const output = await client.call(p.op, op.convert(op.schema.parse(p.params)));
-    if (p.op === 'editor.screenshot') return image(output);
+    if (['editor.screenshot','ui.image'].includes(p.op)) return image(output);
     const full = output.result;
     output.result = p.fields ? Object.fromEntries(p.fields.map(path => [path, pointer(full, path)])) : p.detail === 'full' ? full : compact(p.op, full);
     return result(output);

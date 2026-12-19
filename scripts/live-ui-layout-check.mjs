@@ -4,8 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { BridgeClient } from '../src/client.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const client = new BridgeClient(path.join(root, 'test-project'));
+const client = new BridgeClient((process.argv.includes('--project') ? path.resolve(process.argv[process.argv.indexOf('--project')+1]) : path.join(root,'test-project')));
 const call = async (action, params = {}) => (await client.call(action, params)).result;
+async function ensureTransform(uuid) {
+  const node = await call('node.inspect', { uuid });
+  if (!node.__comps__.some(c => c.type === 'cc.UITransform')) {
+    await call('component.add', { uuid, component: 'cc.UITransform' });
+  }
+}
 const checks = [];
 const pass = value => { checks.push(value); console.log(`PASS ${value}`); };
 let rootNode;
@@ -16,9 +22,9 @@ try {
   assert.equal(await call('editor.request', { package: 'scene', message: 'query-dirty', args: [] }), false);
   const parent = await call('node.resolve', { target: 'Canvas/TypographyDemo' });
   rootNode = await call('node.create', { name: 'MCP_LayoutLive', parent: parent.uuid });
-  await call('component.add', { uuid: rootNode, component: 'cc.UITransform' });
+  await ensureTransform(rootNode);
   const content = await call('node.create', { name: 'Content', parent: rootNode });
-  await call('component.add', { uuid: content, component: 'cc.UITransform' });
+  await ensureTransform(content);
   const target = (await call('node.resolve', { target: rootNode })).path;
   const contentPath = `${target}/Content`;
 

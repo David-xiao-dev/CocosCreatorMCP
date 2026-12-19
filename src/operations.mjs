@@ -14,8 +14,23 @@ const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 tool('workflow_assert','Require strict scalar equality or numeric gte/lte. Use a result reference for actual in cocos_execute. A mismatch stops the batch.',{
   actual: scalar, operator: z.enum(['equals','gte','lte']), expected: scalar
 },'workflow.assert',true);
-tool('ui_fix_layout','Move a direct Canvas child just enough to fit inside its Canvas with margin. Refuses Widget, parent Layout and oversized nodes. Preview first.',{
-  node:resource,margin:z.number().min(0).max(1000).default(0),dryRun:previewOnly
+const hex = z.string().regex(/^#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?$/);
+const theme = { colors:z.record(z.string(),hex).default({}), fonts:z.record(z.string(),resource).default({}) };
+const dimension = z.number().positive().max(10000);
+const box = { width:dimension, height:dimension };
+tool('ui_theme','Resolve #RRGGBB or #RRGGBBAA tokens and system families or imported font URLs.',theme,'ui.theme',true);
+tool('ui_design','Plan or import annotated layers into an editable centered UI root. Paths relative to root, x/y from parent top left. Give parents first. Reimport preserves manual changes and reports conflicts.',{
+  ...theme,...box,name:z.string().min(1).max(100),parent:resource.optional(),reference:localUrl.optional(),
+  layers:z.array(z.object({path:resource,x:z.number(),y:z.number(),...box,text:z.string().max(4096).optional(),fontSize:z.number().positive().max(500).optional(),
+    font:resource.optional(),color:resource.optional(),sprite:resource.optional(),button:z.boolean().optional(),confidence:z.number().min(0).max(1).optional()
+  }).strict()).max(199).default([]),dryRun:previewOnly,select:z.array(resource).max(200).optional()
+},'ui.design');
+tool('ui_list','Build a vertical native scroll list in an empty UI container. Creates a masked View/Content, one reusable item prefab and editable instances. Preview first.',{
+  node:resource,items:z.array(z.string().min(1).max(150)).min(1).max(80),prefab:localUrl.endsWith('.prefab'),rowHeight:z.number().min(20).max(120).default(56),
+  color:hex.default('#FFFFFF'),fontSize:z.number().min(10).max(60).default(22),dryRun:previewOnly
+},'ui.list');
+tool('ui_fix_layout','Plan a constrained translation, Widget margin or Layout spacing correction. Preview returns a revision. Saves a recovery checkpoint before applying.',{
+  node:resource,margin:z.number().min(0).max(1000).default(0),dryRun:previewOnly,expectedRevision:z.string().optional()
 },'ui.fixLayout');
 for (const [domain,types] of Object.entries({
   render:['cc.MeshRenderer','cc.SkinnedMeshRenderer','cc.DirectionalLight','cc.SpotLight','cc.SphereLight','cc.Camera','cc.ParticleSystem'],
@@ -119,18 +134,24 @@ const gameNode = {...game,node:resource};
 tool('runtime_tree','List actual running game nodes and component types by page.',{...game,offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(500).default(100)},'runtime.tree',true);
 tool('runtime_performance','Sample game FPS, current draw calls and available JS heap.',{...game,durationMs:z.number().int().min(100).max(5000).default(1000)},'runtime.performance',true);
 tool('ui_hit_test','Project the runtime UI center into preview DIP and test engine hits, viewport and likely blockers. Check business outcome separately.',gameNode,'ui.hitTest',true);
-tool('runtime_click_node','Click a runtime UI node center with real pointer input after hit testing.',gameNode,'runtime.clickNode');
+tool('runtime_click_node','Click a runtime UI node center. Optional verify waits for an observed change to the expected scalar. Blocks ambiguous or already satisfied checks.',{
+  ...gameNode,verify:z.object({node:resource,path:z.string().startsWith('/'),expected:scalar,timeoutMs:z.number().int().min(100).max(15000).default(2000)}).strict().optional()
+},'runtime.clickNode');
 tool('runtime_drag','Drag from a runtime UI node to another visible node.',{...gameNode,to:resource,steps:z.number().int().min(2).max(60).default(12),durationMs:z.number().int().min(50).max(5000).default(500)},'runtime.drag');
 for(const op of ['assert','waitFor']) tool('runtime_'+op,'Assert a runtime.inspect field using JSON pointer (e.g. /active or /label). waitFor polls until matched or timeout.',{
   ...gameNode,path:z.string().startsWith('/'),operator:z.enum(['equals','contains','gte','lte']).default('equals'),
   expected:z.union([z.string(),z.boolean(),z.number(),z.null()]),...(op==='waitFor'?{timeoutMs:z.number().int().min(1).max(20000).default(5000)}:{})
 },'runtime.'+op,true);
-tool('ui_capture','Remember current game viewport pixels as a baseline in memory (last four). For PNG use editor.screenshot.',game,'ui.capture',true);
-tool('ui_compare','Compare game viewport to equal-size baseline. Returns changed pixel bounds and fraction.',{
-  ...game,baselineId:z.string().uuid(),tolerance:z.number().int().min(0).max(255).default(8),maxRatio:z.number().min(0).max(1).default(.01)
+const crop = {...game,node:resource.optional()};
+tool('ui_capture','Remember viewport or projected node pixels as a baseline (last four). Use ui.image for PNG.',crop,'ui.capture',true);
+tool('ui_image','Get a viewport, projected node crop or cached comparison heatmap as PNG via cocos_observe.',{...crop,heatmapId:z.string().uuid().optional()},'ui.image',true);
+tool('ui_compare','Compare a viewport or node to one equal-size baselineId or project PNG reference. Ignore rectangles in crop pixels. Request a heatmapId explicitly.',{
+  ...crop,baselineId:z.string().uuid().optional(),reference:localUrl.endsWith('.png').optional(),heatmap:z.boolean().default(false),
+  ignore:z.array(z.object({x:z.number().int().nonnegative(),y:z.number().int().nonnegative(),...box}).strict()).max(32).default([]),
+  tolerance:z.number().int().min(0).max(255).default(8),maxRatio:z.number().min(0).max(1).default(.01)
 },'ui.compare',true);
 tool('ui_adaptation_test','Resize preview, inspect UI visibility, hit targets and overflow, then restore size. May trigger game resize handlers.',{
-  ...game,sizeTolerance:z.number().int().min(0).max(4).default(0),nodes:z.array(resource).min(1).max(10),settleMs:z.number().int().min(50).max(2000).default(400),
+  ...game,sizeTolerance:z.number().int().min(0).max(4).default(0),nodes:z.array(z.union([resource,z.object({node:resource,require:z.enum(['visible','clickable']),minHeight:z.number().positive().optional()}).strict()])).min(1).max(10),settleMs:z.number().int().min(50).max(2000).default(400),
   sizes:z.array(z.object({width:z.number().int().min(240).max(2560),height:z.number().int().min(240).max(1800)}).strict()).min(1).max(8)
 },'ui.adaptationTest');
 tool('animation_graph','Inspect running AnimationController state, transition and blend weights. Optionally set a typed variable.',{
@@ -168,7 +189,7 @@ tool('prefab_restore', 'Restore a prefab backup created by apply/save/restore th
   asset: prefabAsset, backupId: z.string().uuid(), expectedRevision: prefabRevision, dryRun: z.boolean().default(false),
 }, 'prefab.restore');
 tool('preview_open', 'Open/reload this project local Web preview in a dedicated sandboxed Electron window controlled by editor.screenshot and editor.input. Requires a saved scene. Reuses its own preview window. Loaded is not game-ready; inspect screenshot/runtime evidence. testEvidence adds mcp-test=1 for the bundled demo only.', {
-  width: z.number().int().min(480).max(2560).default(1100), height: z.number().int().min(480).max(1600).default(800), testEvidence: z.boolean().default(false),
+  width: z.number().int().min(240).max(2560).default(1100), height: z.number().int().min(240).max(1600).default(800), testEvidence: z.boolean().default(false),fitViewport:z.boolean().default(false),
 }, 'preview.open');
 tool('preview_close', 'Close only a dedicated preview window created by preview.open. Does not close Creator editor windows or external browsers.', { windowId: z.number().int().positive() }, 'preview.close');
 tool('preview_status', 'Read a dedicated MCP preview window: load state, canvas bounds, bounded browser console logs and optional bundled-demo test evidence. DOM/canvas readiness is not proof of working gameplay. Use screenshot and real input. since filters retained logs by timestamp in ms.', {

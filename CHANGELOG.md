@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+
+- Import annotated UI with `ui.theme`, `ui.design` and `ui.list`. Reimport detects conflicts and supports selected paths. Added a native 24-item inventory demo.
+- Compare PNG references and cropped nodes, ignore changing regions and inspect heatmaps via `ui.image`. Check visible and clickable targets at multiple viewport sizes.
+- Preview layout repairs in the panel, guard writes against stale measurements, checkpoint and read back changes. Verify a click by checking for a state transition.
+- Preserve explicit dimensions when adding constrained labels and custom-size sprites. See [usage](docs/UI-LAYOUT.md) and [validation](docs/versions/v1.5.0.md).
+
 ## 1.4.0-beta.1
 
 - Added opt-in persistent tasks, project history, cancellation and cleanup. Interrupted writes without receipts require review.

@@ -20,7 +20,7 @@ function createTypography({request,dispatch}) {
       }
       const report=validateMeasurements(result.nodes,p);
       return {scene:result.scene,root:node.uuid,scanned:result.nodes.length,nodeCount:result.nodeCount,nodeBudgetExceeded:result.truncated,...report,scope:result.scope,
-        checked:['ui.projection-limit','ui.zero-size','ui.no-canvas','ui.camera-layer','ui.outside-canvas','text.missing-font','text.small-render-size','text.missing-bitmap-glyphs',...(p.overlaps?['ui.potential-button-overlap']:[])],completeWithinScope:!result.truncated&&!report.truncated&&!report.pairBudgetExceeded};
+        checked:['ui.projection-limit','ui.zero-size','ui.no-canvas','ui.camera-layer','ui.outside-canvas','ui.transparent','ui.mask-clip','text.possible-truncation','text.missing-font','text.small-render-size','text.missing-bitmap-glyphs',...(p.overlaps?['ui.potential-button-overlap','ui.possible-blocker']:[])],completeWithinScope:!result.truncated&&!report.truncated&&!report.pairBudgetExceeded};
     }
     if(action==='text.inspect')return {node:node.uuid,...await scene('inspectText',[tree,node.uuid,p.component,p.includeText])};
     if(action==='text.configure') {

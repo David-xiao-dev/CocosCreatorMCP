@@ -11,29 +11,45 @@ function intersection(a, b) {
 }
 function validateMeasurements(nodes, { tolerance = 0.5, overlaps = false, limit = 100, minFontSize = 12 } = {}) {
   const issues = []; let pairChecks = 0, pairBudgetExceeded = false;
+  const byId=new Map(nodes.map(n=>[n.uuid,n]));
   const add = (rule, severity, node, evidence) => issues.push({ rule, severity, node: node.uuid, path: node.path, evidence });
   for (const n of nodes) {
     if (!n.active || !n.ui) continue;
+    if (n.opacity===0 && n.renderable) add('ui.transparent','warning',n,{opacity:n.opacity});
+    for (const id of n.clippedBy || []) {
+      const mask=byId.get(id);
+      if (mask?.bounds && mask.canvas?.uuid===n.canvas?.uuid && outside(n.bounds,mask.bounds,tolerance)) {
+        add('ui.mask-clip','info',n,{mask:id,visibleArea:intersection(n.bounds,mask.bounds),assessment:'possible clipping, including scroll content'});
+      }
+    }
     if (n.nonPlanar || n.canvas?.camera?.projection === 1) add('ui.projection-limit','info',n,{nonPlanar:!!n.nonPlanar,projection:n.canvas?.camera?.projection,note:'Canvas-local AABB checks do not model perspective or 3D tilted UI projection.'});
     if (n.size.width <= 0 || n.size.height <= 0) add('ui.zero-size', 'warning', n, { size: n.size });
     if (!n.canvas) add('ui.no-canvas', 'warning', n, { scope: 'No project Canvas ancestor' });
     else {
       if (n.renderable && (!n.canvas.active || !n.canvas.camera?.active || !(n.canvas.camera.visibility & n.layer))) add('ui.camera-layer', 'warning', n, { canvas: n.canvas.uuid, camera: n.canvas.camera, layer: n.layer });
-      if (n.uuid !== n.canvas.uuid && outside(n.bounds, n.canvas.bounds, tolerance)) add('ui.outside-canvas', 'warning', n, { bounds: n.bounds, canvasBounds: n.canvas.bounds, clippedBy: n.clippedBy, note: 'Canvas-local rectangles; scrolling/intentional offscreen content may be valid.' });
+      if (n.uuid !== n.canvas.uuid && outside(n.bounds, n.canvas.bounds, tolerance)) add('ui.outside-canvas', n.clippedBy?.length?'info':'warning', n, { bounds: n.bounds, canvasBounds: n.canvas.bounds, clippedBy: n.clippedBy, note: 'Canvas-local rectangles; scrolling/intentional offscreen content may be valid.' });
     }
     if (n.text?.enabled) {
+      if(n.text.overflow===1 && ((!n.text.wrap && n.text.estimatedWidth>n.size.width+tolerance) ||
+        n.text.estimatedHeight>n.size.height+tolerance || (n.text.wrap && n.text.estimatedWidth>n.size.width && n.text.lineHeight*2>n.size.height+tolerance))) {
+        add('text.possible-truncation','warning',n,{width:n.size.width,estimatedWidth:n.text.estimatedWidth,height:n.size.height,estimatedHeight:n.text.estimatedHeight,method:'canvas font estimate'});
+      }
       if (!n.text.useSystemFont && !n.text.font) add('text.missing-font', 'error', n, { component: n.text.type });
       if (n.text.actualFontSize > 0 && n.text.actualFontSize < minFontSize) add('text.small-render-size', 'warning', n, { requested: n.text.fontSize, actual: n.text.actualFontSize, threshold: minFontSize });
       if (n.text.missingGlyphs?.length) add('text.missing-bitmap-glyphs', 'error', n, { missingGlyphs: n.text.missingGlyphs });
     }
   }
   if (overlaps) {
-    const buttons = nodes.filter(n => n.active && n.button && n.ui && n.canvas);
+    const buttons = nodes.filter(n => n.active && (n.button||n.blockInput) && n.ui && n.canvas);
     pairs: for (let i = 0; i < buttons.length; i++) for (let j = i + 1; j < buttons.length; j++) {
       if (++pairChecks > 10000) { pairBudgetExceeded = true; break pairs; }
       const a = buttons[i], b = buttons[j];
       if (a.canvas.uuid !== b.canvas.uuid || a.ancestors.includes(b.uuid) || b.ancestors.includes(a.uuid)) continue;
       const overlap = intersection(a.bounds,b.bounds);
+      if (a.blockInput||b.blockInput) {
+        if (overlap && a.button && b.blockInput) add('ui.possible-blocker','warning',a,{other:b.uuid,otherPath:b.path,overlap,assessment:'check ui.hitTest and verify input'});
+        continue;
+      }
       if (overlap) add('ui.potential-button-overlap','info',a,{ other: b.uuid, otherPath: b.path, overlap, note:'AABB overlap only; not a hit-test, pixel-occlusion or draw-order assertion.' });
     }
   }

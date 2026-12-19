@@ -1,0 +1,24 @@
+{
+  "name": "Inventory", "width": 1280, "height": 720,
+  "reference": "db://assets/InventoryArt/reference.png",
+  "colors": {"ivory":"#FFF1CD","gold":"#FBD389","mint":"#82E3CB","muted":"#A4C1CA","ink":"#452F1F"},
+  "fonts": {"display":"Georgia","ui":"Arial"},
+  "layers": [
+    {"path":"Night","x":0,"y":0,"width":1280,"height":720,"sprite":"db://assets/InventoryArt/Night.png"},
+    {"path":"Title","x":104,"y":42,"width":340,"height":64,"text":"Relic Satchel","font":"display","fontSize":48,"color":"ivory"},
+    {"path":"Purse","x":1026,"y":50,"width":184,"height":52,"sprite":"db://assets/InventoryArt/Purse.png"},
+    {"path":"Coins","x":1084,"y":54,"width":108,"height":44,"text":"2,460","font":"ui","fontSize":25,"color":"gold"},
+    {"path":"Ledger","x":70,"y":154,"width":530,"height":504,"sprite":"db://assets/InventoryArt/Ledger.png"},
+    {"path":"Category","x":98,"y":164,"width":180,"height":48,"text":"COLLECTION","font":"ui","fontSize":19,"color":"mint"},
+    {"path":"Capacity","x":438,"y":164,"width":130,"height":48,"text":"24 / 40","font":"ui","fontSize":19,"color":"muted"},
+    {"path":"Items","x":110,"y":229,"width":444,"height":384},
+    {"path":"ScrollHint","x":127,"y":620,"width":400,"height":26,"text":"SCROLL  FOR  MORE","font":"ui","fontSize":13,"color":"muted"},
+    {"path":"Details","x":624,"y":154,"width":586,"height":504,"sprite":"db://assets/InventoryArt/Cabinet.png"},
+    {"path":"Details/Type","x":104,"y":15,"width":378,"height":35,"text":"RARE     /     TIDE  CRYSTAL","font":"ui","fontSize":16,"color":"mint"},
+    {"path":"Details/Prism","x":155,"y":61,"width":276,"height":258,"sprite":"db://assets/InventoryArt/Prism.png"},
+    {"path":"Details/Name","x":40,"y":311,"width":506,"height":47,"text":"Tideheart Prism","font":"display","fontSize":35,"color":"ivory"},
+    {"path":"Details/Description","x":28,"y":361,"width":530,"height":34,"text":"Restores 60 energy on your next voyage.","font":"ui","fontSize":18,"color":"muted"},
+    {"path":"Buy","x":733,"y":567,"width":368,"height":62,"sprite":"db://assets/InventoryArt/Amber.png","button":true},
+    {"path":"Buy/Text","x":22,"y":8,"width":324,"height":46,"text":"Buy    /    120 coins","font":"ui","fontSize":23,"color":"ink"}
+  ]
+}

@@ -86,7 +86,30 @@ exports.ready = function () {
           try { await call('workflow-action', 'selection', { uuids: [issue.node] }); notify('已在层级中选中问题节点。'); }
           catch (error) { notify(error.message); }
         });
-        item.append(locate); issues.append(item);
+        item.append(locate);
+        if (issue.rule==='ui.outside-canvas') {
+          const preview=row('button','button','预演修正'), apply=row('button','button primary','应用本项');
+          const evidence=row('pre','muted','');
+          let revision;
+          apply.disabled=true;
+          const runFix=async dryRun=>{
+            preview.disabled=apply.disabled=true;
+            try {
+              const params={node:issue.node,dryRun};
+              if(!dryRun)params.expectedRevision=revision;
+              const r=await call('workflow-action','ui.fixLayout',params);
+              revision=r.revision;
+              evidence.textContent=JSON.stringify({原因:r.reason,原值:r.old,建议:r.next,影响:r.affected,回读:r.after,恢复点:r.checkpointId},null,2);
+              apply.disabled=!dryRun||!r.canApply;
+              if(r.changed)notify('已修改并回读，请保存后重新预览。');
+            }catch(error){evidence.textContent=error.message}
+            finally{preview.disabled=false}
+          };
+          preview.onclick=()=>runFix(true);
+          apply.onclick=()=>runFix(false);
+          item.append(preview,apply,evidence);
+        }
+        issues.append(item);
       }
       notify(action === 'text.configure' ? (params.dryRun ? '配置预检查通过，未修改场景。' : '配置已应用并回读，请检查预览后保存场景。') : '检查完成，结果见下方；诊断范围和预算会随结果返回。');
     } catch (error) { notify(error.message); }

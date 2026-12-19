@@ -19,7 +19,8 @@ const { connection } = require('./connection.cjs');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 let bridge, httpService, tasks, recovery;
 const previewWindows = new Map();
-const previewTools = require('./preview-tools.cjs').createPreviewTools({ windows:previewWindows, dispatch, runtime:dispatch });
+const previewTools = require('./preview-tools.cjs').createPreviewTools({ windows:previewWindows, dispatch, runtime:dispatch,
+  imagePath:url=>projectPath(require('./resource-store.cjs').assetUrl(url).slice(5)) });
 const previewLogs = new Map();
 const previewOrigins = new Map();
 let settings = { paused: false, allowScripts: true, sceneFirst: true, allowBusinessScripts: false };
@@ -88,6 +89,7 @@ const build = createBuild({ request: (...args) => request(...args), project: () 
 const typography = createTypography({request:(...args)=>request(...args),dispatch:(...args)=>dispatch(...args)});
 const editorView = createEditorView({request:(...args)=>request(...args)});
 const uiLayout = createUILayout({dispatch:(...args)=>dispatch(...args)});
+const design = require('./ui-design.cjs').createDesign({request:(...args)=>request(...args),dispatch,project:()=>Editor.Project.path});
 
 const request = (pkg, message, ...args) => Editor.Message.request(pkg, message, ...args);
 const studio = createStudio({ request, dispatch, project: () => Editor.Project.path });
@@ -191,7 +193,34 @@ async function openPreviewUrl(url, p) {
   } else win.setSize(p.width || 1100, p.height || 800);
   previewOrigins.set(win.id, url.origin);
   previewLogs.set(win.id, []);
+  if (win.mcpFit) { win.webContents.removeListener('did-finish-load',win.mcpFit); delete win.mcpFit; }
   await win.loadURL(url.href); win.show(); win.setContentSize(p.width || 1100, p.height || 800);
+  if (p.fitViewport) {
+    // A scene save may cause a second navigation. Reapply to each loaded document.
+    const fit = async () => {
+      const web=win.webContents;
+      await web.insertCSS('.toolbar{display:none!important}#content,#content .contentWrap,#GameDiv{position:fixed!important;inset:0!important;top:0!important;width:100vw!important;height:100vh!important;transform:none!important;margin:0!important;padding:0!important}');
+      await web.executeJavaScript(`(()=>{
+        if (window.__mcpFitInstalled) return;
+        window.__mcpFitInstalled=true;
+        const deadline=performance.now()+15000;
+        const timer=setInterval(async()=>{
+          if(performance.now()>deadline){clearInterval(timer);return}
+          if(!window.System?.import || !document.getElementById('GameCanvas')?.width)return;
+          const cc=await window.System.import('cc');
+          if(!cc.director?.getScene())return;
+          clearInterval(timer);
+          const resize=()=>{cc.screen.windowSize=new cc.Size(Math.round(innerWidth*devicePixelRatio),Math.round(innerHeight*devicePixelRatio))};
+          window.addEventListener('resize',()=>requestAnimationFrame(resize));
+          resize();
+        },200);
+      })()`);
+    };
+    const apply=()=>fit().catch(()=>{ /* navigation can destroy the prior document */ });
+    win.webContents.on('did-finish-load',apply);
+    win.mcpFit=apply;
+    void apply();
+  }
   return { windowId: win.id, url: url.href, loaded: true, runtimeVerified: false, note: 'Page loaded, not proof the game is ready. Observe screenshot and runtime evidence, then use editor.input.' };
 }
 
@@ -215,6 +244,7 @@ async function dispatch(action, p, capture) {
   if (action.startsWith('build.')) return build.dispatch(action, p);
   if (['font.inspect','text.inspect','text.configure','ui.measure','ui.validate'].includes(action)) return typography.dispatch(action,p);
   if (action === 'ui.layout') return uiLayout.dispatch(action, p);
+  if (['ui.theme','ui.design','ui.list'].includes(action)) return design(action,p);
   if (['scene.view','reference.image'].includes(action)) return editorView.dispatch(action,p);
   if (action.startsWith('animation.') || action.startsWith('spine.')) return animation.dispatch(action, p);
   if (['asset.info', 'asset.graph', 'asset.import', 'asset.copy', 'asset.move', 'asset.reimport', 'asset.replace.plan', 'asset.replace.apply', 'asset.restore'].includes(action)) return resources.dispatch(action, p);
@@ -535,7 +565,7 @@ function prefabPanelAction(action) {
   if (!['selection', 'prefab.inspect', 'prefab.validate', 'prefab.create', 'prefab.open', 'prefab.save', 'prefab.close'].includes(action)) throw new Error('Unsupported prefab panel action.');
 }
 function workflowPanelAction(action) {
-  if (action === 'ui.layout') return;
+  if (['ui.layout','ui.fixLayout'].includes(action)) return;
   if (!['selection', 'font.inspect', 'text.inspect', 'text.configure', 'ui.measure', 'ui.validate', 'scene.view', 'reference.image', 'asset.info', 'asset.graph', 'animation.inspect', 'animation.sample', 'spine.inspect', 'build.platforms', 'build.start', 'build.status', 'build.logs', 'build.artifacts', 'build.preview', 'build.stopServer'].includes(action)) throw new Error('Unsupported workflow panel action.');
 }
 async function runTemplate(id, dryRun, run) {

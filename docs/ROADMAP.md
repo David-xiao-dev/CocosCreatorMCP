@@ -1,6 +1,6 @@
 # 产品方向与验收路线
 
-[v1.4.0-beta.1](versions/v1.4.0-beta.1.md) 已实现持久任务和场景副本。下一项为 [v1.5.0 可编辑 UI、视觉比对与布局修正](versions/v1.5.0.md)。详见[版本计划](versions/README.md)和[覆盖记录](COVERAGE.md)。
+[v1.5.0](versions/v1.5.0.md) 已验证原生背包、视觉比对和受限布局修正。下一项为 [v1.6.0 运行时购买与存档回归](versions/v1.6.0.md)。详见[版本计划](versions/README.md)和[覆盖记录](COVERAGE.md)。
 
 ## 历史路线与需求基线
 

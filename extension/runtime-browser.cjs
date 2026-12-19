@@ -47,19 +47,34 @@ module.exports = async function runtimeBrowser(p) {
     const xs = corners.map(c=>c.x), ys = corners.map(c=>c.y);
     const bounds = { left:Math.min(...xs), top:Math.min(...ys), right:Math.max(...xs), bottom:Math.max(...ys) };
     const x = Math.round(center.x), y = Math.round(center.y);
-    const blockers = [];
-    for (const {node:other,path:otherPath} of nodes.slice(nodes.indexOf(matches[0])+1)) {
-      if (!other.activeInHierarchy || other.isChildOf(node)) continue;
-      if ((other.getComponent(cc.BlockInputEvents)?.enabled || other.getComponent(cc.Button)?.enabled)
-          && other.getComponent(cc.UITransform)?.hitTest(point)) blockers.push(otherPath);
+    let opacity=1;
+    const masks=[];
+    for(let n=node;n;n=n.parent) {
+      const group=n.getComponent(cc.UIOpacity);
+      if(group?.enabled)opacity*=group.opacity/255;
+      if(n!==node && n.getComponent(cc.Mask)?.enabled)masks.push(n.getComponent(cc.UITransform));
     }
-    const visible = x>=0 && y>=0 && x<innerWidth && y<innerHeight && document.elementFromPoint(x,y)===canvas;
-    const button = node.getComponent(cc.Button);
-    const hit = !!(node.activeInHierarchy && camera.enabledInHierarchy && (camera.visibility & node.layer) && visible
-      && ui.hitTest(point) && (!button || button.enabled && button.interactable));
-    return { uuid: node.uuid, path, x, y, bounds, width:innerWidth, height:innerHeight,
-      overflow: bounds.left<0 || bounds.top<0 || bounds.right>innerWidth || bounds.bottom>innerHeight,
-      hit, blockers, clickable: hit && !blockers.length, scope:'Center hit and later Button/BlockInputEvents candidates. Confirm effect using runtime.assert.' };
+    const render=node.getComponent(cc.UIRenderer);
+    if(render?.color)opacity*=render.color.a/255;
+    const candidates=nodes.slice(nodes.indexOf(matches[0])+1).filter(({node:n})=>n.activeInHierarchy && !n.isChildOf(node)
+      && (n.getComponent(cc.BlockInputEvents)?.enabled || n.getComponent(cc.Button)?.enabled));
+    const samples=[[.5,.5],[.05,.5],[.95,.5],[.5,.05],[.5,.95]].map(([u,v])=>{
+      const q=project(u,v),screen=new cc.Vec2(q.screen.x,q.screen.y);
+      const visible=!!(node.activeInHierarchy && camera.enabledInHierarchy && (camera.visibility & node.layer) && opacity>0 &&
+        q.x>=0 && q.y>=0 && q.x<innerWidth && q.y<innerHeight && document.elementFromPoint(q.x,q.y)===canvas &&
+        masks.every(m=>m?.hitTest(screen)) && (!render || render.enabled));
+      const blockers=candidates.filter(({node:n})=>n.getComponent(cc.UITransform)?.hitTest(screen)).map(n=>n.path);
+      return {x:Math.round(q.x),y:Math.round(q.y),visible,blockers};
+    });
+    const {visible,blockers}=samples[0],button=node.getComponent(cc.Button);
+    const hit=!!(visible && ui.hitTest(point) && (!button || button.enabled && button.interactable));
+    return { uuid:node.uuid,path,x,y,bounds,width:innerWidth,height:innerHeight,
+      canvas:{width:rect.width,height:rect.height,pixelWidth:canvas.width,pixelHeight:canvas.height},
+      overflow:bounds.left<0 || bounds.top<0 || bounds.right>innerWidth || bounds.bottom>innerHeight,
+      design:{width:ui.width,height:ui.height,position:{x:node.position.x,y:node.position.y}},
+      samples,opacity,visible,hit,blockers,clickable:hit && !blockers.length,
+      assessment:!visible?'not-visible':blockers.length?'possible-blocker':hit?'candidate':'unknown',
+      scope:'Camera projection and center/edge candidates. Confirm actual input effects using runtime.assert.' };
   }
   if (p.op === 'animation.graph') {
     const controller = cc.animation?.AnimationController && node.getComponent(cc.animation.AnimationController);

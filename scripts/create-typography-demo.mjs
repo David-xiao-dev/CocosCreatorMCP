@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {BridgeClient} from '../src/client.mjs';
 import {emptyScene} from './lib/empty-scene.mjs';
 import {bitmapPng,bitmapFnt,tree} from '../examples/typography/fixture.mjs';
-const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),project=path.join(root,'test-project'),c=new BridgeClient(project);
+const root=path.dirname(path.dirname(fileURLToPath(import.meta.url))),project=(process.argv.includes('--project') ? path.resolve(process.argv[process.argv.indexOf('--project')+1]) : path.join(root,'test-project')),c=new BridgeClient(project);
 const call=async(a,p={})=>(await c.call(a,p)).result,db=(message,...args)=>call('editor.request',{package:'asset-db',message,args});
 const req=(message,...args)=>call('editor.request',{package:'scene',message,args});
 const folder='db://assets/MCP_TypographyAssets',url='db://assets/MCP_TypographyDemo.scene',base='Canvas/TypographyDemo';

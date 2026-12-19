@@ -81,31 +81,7 @@ function createStudio(context) {
   const actions = new Set(['scene.create','scene.saveAs','editor.undo','editor.redo','component.batch','ui.fixLayout','render.configure','physics.configure','audio.configure']);
   async function run(action, p, savedScene) {
     if (action === 'component.batch') return patchBatch(dispatch, p);
-    if (action === 'ui.fixLayout') {
-      const measure = async node => (await dispatch('ui.measure',{node}));
-      const current = await measure(p.node);
-      const item = current.nodes[0], canvas = current.canvases.find(c => c.uuid===item?.canvas);
-      if (!item?.bounds || !canvas || item.nonPlanar) throw new Error('Expected planar UI inside a Canvas.');
-      const uuid = item.uuid;
-      const node = await dispatch('node.inspect',{uuid});
-      const parent = await dispatch('node.inspect',{uuid:canvas.uuid});
-      if (node.parent?.value?.uuid!==canvas.uuid || node.__comps__.some(c=>c.type==='cc.Widget') || parent.__comps__.some(c=>c.type==='cc.Layout')) throw new Error('Requires a direct Canvas child with no Widget or parent Layout.');
-      const {x,y,width,height}=item.bounds, b=canvas.bounds;
-      if (width+2*p.margin>b.width || height+2*p.margin>b.height) throw new Error('Node cannot fit by translation alone.');
-      const dx=Math.max(b.x+p.margin-x,Math.min(0,b.x+b.width-p.margin-x-width));
-      const dy=Math.max(b.y+p.margin-y,Math.min(0,b.y+b.height-p.margin-y-height));
-      const old=node.position.value, next={...old,x:old.x+dx,y:old.y+dy};
-      if (p.dryRun || (!dx && !dy)) return {dryRun:p.dryRun,uuid,old,next,changed:false};
-      const write = value => dispatch('property.set',{uuid,path:'position',dump:{...node.position,value}});
-      await write(next);
-      const after=(await measure(uuid)).nodes[0]?.bounds;
-      if (!after || Math.abs(after.x-x-dx)>.1 || Math.abs(after.y-y-dy)>.1) {
-        const observed=(await dispatch('node.inspect',{uuid})).position.value;
-        if (isDeepStrictEqual(observed,next)) await write(old);
-        throw new Error('Layout readback mismatch. Inspect node before continuing.');
-      }
-      return {uuid,old,next,changed:true,after,saved:false};
-    }
+    if (action === 'ui.fixLayout') return require('./layout-fix.cjs').fixLayout(dispatch,p);
     if (action.endsWith('.configure')) {
       const node=(await dispatch('node.resolve',{target:p.node})).uuid;
       const component=p.component;

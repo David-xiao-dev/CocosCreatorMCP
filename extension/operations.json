@@ -43,10 +43,267 @@
     }
   },
   {
+    "action": "ui.theme",
+    "name": "ui_theme",
+    "domain": "ui",
+    "description": "Resolve #RRGGBB or #RRGGBBAA tokens and system families or imported font URLs.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "colors": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?$"
+          }
+        },
+        "fonts": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "ui.design",
+    "name": "ui_design",
+    "domain": "ui",
+    "description": "Plan or import annotated layers into an editable centered UI root. Paths relative to root, x/y from parent top left. Give parents first. Reimport preserves manual changes and reports conflicts.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "colors": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?$"
+          }
+        },
+        "fonts": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10000
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10000
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "parent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "starts_with",
+          "pattern": "^db:\\/\\/assets\\/.*"
+        },
+        "layers": {
+          "default": [],
+          "maxItems": 199,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 10000
+              },
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 10000
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "fontSize": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 500
+              },
+              "font": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "color": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "sprite": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "button": {
+                "type": "boolean"
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "path",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        },
+        "select": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "ui.list",
+    "name": "ui_list",
+    "domain": "ui",
+    "description": "Build a vertical native scroll list in an empty UI container. Creates a masked View/Content, one reusable item prefab and editable instances. Preview first.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "items": {
+          "minItems": 1,
+          "maxItems": 80,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          }
+        },
+        "prefab": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "ends_with",
+          "allOf": [
+            {
+              "pattern": "^db:\\/\\/assets\\/.*"
+            },
+            {
+              "pattern": ".*\\.prefab$"
+            }
+          ]
+        },
+        "rowHeight": {
+          "default": 56,
+          "type": "number",
+          "minimum": 20,
+          "maximum": 120
+        },
+        "color": {
+          "default": "#FFFFFF",
+          "type": "string",
+          "pattern": "^#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?$"
+        },
+        "fontSize": {
+          "default": 22,
+          "type": "number",
+          "minimum": 10,
+          "maximum": 60
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "node",
+        "items",
+        "prefab"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "action": "ui.fixLayout",
     "name": "ui_fix_layout",
     "domain": "ui",
-    "description": "Move a direct Canvas child just enough to fit inside its Canvas with margin. Refuses Widget, parent Layout and oversized nodes. Preview first.",
+    "description": "Plan a constrained translation, Widget margin or Layout spacing correction. Preview returns a revision. Saves a recovery checkpoint before applying.",
     "readOnly": false,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -66,6 +323,9 @@
         "dryRun": {
           "default": true,
           "type": "boolean"
+        },
+        "expectedRevision": {
+          "type": "string"
         }
       },
       "required": [
@@ -2300,7 +2560,7 @@
     "action": "runtime.clickNode",
     "name": "runtime_click_node",
     "domain": "runtime",
-    "description": "Click a runtime UI node center with real pointer input after hit testing.",
+    "description": "Click a runtime UI node center. Optional verify waits for an observed change to the expected scalar. Blocks ambiguous or already satisfied checks.",
     "readOnly": false,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2315,6 +2575,41 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1000
+        },
+        "verify": {
+          "type": "object",
+          "properties": {
+            "node": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "path": {
+              "type": "string",
+              "format": "starts_with",
+              "pattern": "^\\/.*"
+            },
+            "expected": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "timeoutMs": {
+              "default": 2000,
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 15000
+            }
+          },
+          "required": [
+            "node",
+            "path",
+            "expected"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -2486,7 +2781,7 @@
     "action": "ui.capture",
     "name": "ui_capture",
     "domain": "ui",
-    "description": "Remember current game viewport pixels as a baseline in memory (last four). For PNG use editor.screenshot.",
+    "description": "Remember viewport or projected node pixels as a baseline (last four). Use ui.image for PNG.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2496,6 +2791,43 @@
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "windowId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "ui.image",
+    "name": "ui_image",
+    "domain": "ui",
+    "description": "Get a viewport, projected node crop or cached comparison heatmap as PNG via cocos_observe.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "windowId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "heatmapId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         }
       },
       "required": [
@@ -2508,7 +2840,7 @@
     "action": "ui.compare",
     "name": "ui_compare",
     "domain": "ui",
-    "description": "Compare game viewport to equal-size baseline. Returns changed pixel bounds and fraction.",
+    "description": "Compare a viewport or node to one equal-size baselineId or project PNG reference. Ignore rectangles in crop pixels. Request a heatmapId explicitly.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2519,10 +2851,69 @@
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
         },
+        "node": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
         "baselineId": {
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "ends_with",
+          "allOf": [
+            {
+              "pattern": "^db:\\/\\/assets\\/.*"
+            },
+            {
+              "pattern": ".*\\.png$"
+            }
+          ]
+        },
+        "heatmap": {
+          "default": false,
+          "type": "boolean"
+        },
+        "ignore": {
+          "default": [],
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 10000
+              },
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 10000
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          }
         },
         "tolerance": {
           "default": 8,
@@ -2538,8 +2929,7 @@
         }
       },
       "required": [
-        "windowId",
-        "baselineId"
+        "windowId"
       ],
       "additionalProperties": false
     }
@@ -2570,9 +2960,39 @@
           "maxItems": 10,
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1000
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "node": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "require": {
+                    "type": "string",
+                    "enum": [
+                      "visible",
+                      "clickable"
+                    ]
+                  },
+                  "minHeight": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "node",
+                  "require"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "settleMs": {
@@ -3471,16 +3891,20 @@
         "width": {
           "default": 1100,
           "type": "integer",
-          "minimum": 480,
+          "minimum": 240,
           "maximum": 2560
         },
         "height": {
           "default": 800,
           "type": "integer",
-          "minimum": 480,
+          "minimum": 240,
           "maximum": 1600
         },
         "testEvidence": {
+          "default": false,
+          "type": "boolean"
+        },
+        "fitViewport": {
           "default": false,
           "type": "boolean"
         }

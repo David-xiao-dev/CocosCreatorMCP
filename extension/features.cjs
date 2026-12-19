@@ -73,6 +73,10 @@ function createFeatures({ request, dispatch }) {
       if (spec.position) await set(id, 'position', spec.position);
       await component(id, { type: 'cc.UITransform', properties: { contentSize: spec.size || { width: 100, height: 100 } } });
       for (const comp of spec.components || []) await component(id, comp);
+      // Creator recalculates contentSize when the renderer is attached.
+      if (spec.size && spec.components?.some(c=>c.type==='cc.Label' && c.properties?.overflow===1 || c.type==='cc.Sprite' && c.properties?.sizeMode===0)) {
+        await component(id,{type:'cc.UITransform',properties:{contentSize:spec.size}});
+      }
       for (const [i, child] of (spec.children || []).entries()) await create(child, id, `${route}/${i}`);
     }
     try {

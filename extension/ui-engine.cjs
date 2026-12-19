@@ -49,6 +49,11 @@ function measurements(cc, hierarchy, target, subtree = false, includeInactive = 
     while(parent && allowed.has(parent)) { if(!(parent instanceof cc.Scene))names.unshift(parent.name);if(parent!==node)ancestors.push(parent.uuid);parent=parent.parent; }
     const ui = node.getComponent(cc.UITransform),canvas = canvasInfo(node),canvasUi = canvas ? byId.get(canvas.uuid).getComponent(cc.UITransform) : null;
     const base = {uuid:node.uuid,path:names.join('/'),active:node.activeInHierarchy,layer:node.layer,ancestors,ui:!!ui,canvas,renderable:node.getComponents(cc.UIRenderer).some(c=>c.enabled)||!!node.getComponent(cc.RichText)?.enabled,button:!!node.getComponent(cc.Button)?.enabled,clippedBy:ancestors.filter(id=>byId.get(id)?.getComponent(cc.Mask)?.enabled)};
+    base.blockInput=!!node.getComponent(cc.BlockInputEvents)?.enabled;
+    base.opacity=[node,...ancestors.map(id=>byId.get(id))].reduce((v,n)=>{
+      const opacity=n?.getComponent(cc.UIOpacity);
+      return v*(opacity?.enabled?opacity.opacity/255:1);
+    },(node.getComponent(cc.UIRenderer)?.color?.a??255)/255);
     if(ui) {
       const x=-ui.anchorX*ui.width,y=-ui.anchorY*ui.height;
       const corners = [[x,y],[x+ui.width,y],[x+ui.width,y+ui.height],[x,y+ui.height]].map(([x,y])=>{const world=ui.convertToWorldSpaceAR(new cc.Vec3(x,y,0));const p=canvasUi ? canvasUi.convertToNodeSpaceAR(world) : world;return {x:p.x,y:p.y,z:p.z};});
@@ -56,6 +61,16 @@ function measurements(cc, hierarchy, target, subtree = false, includeInactive = 
     }
     if(node.getComponent(cc.Label))base.text=inspectText(cc,node,'cc.Label');
     else if(node.getComponent(cc.RichText))base.text=inspectText(cc,node,'cc.RichText');
+    if(base.text?.enabled && base.text.overflow===1 && typeof document!=='undefined'){
+      const ctx=document.createElement('canvas').getContext('2d');
+      if(ctx) {
+        const t=base.text;
+        ctx.font=(t.bold?'bold ':'')+t.fontSize+'px "'+t.fontFamily+'"';
+        const lines=node.getComponent(cc.Label).string.split('\n');
+        t.estimatedWidth=lines.reduce((w,line)=>Math.max(w,ctx.measureText(line).width+Math.max(line.length-1,0)*(t.spacing||0)),0);
+        t.estimatedHeight=lines.length*t.lineHeight;
+      }
+    }
     out.push(base);
   }
   return {scene:hierarchy.uuid,root:target,nodes:out,nodeCount:total,truncated:total>out.length,scope:'Project nodes only; own UI rectangles in each nearest Canvas local coordinates. AABB/corners are not screen pixels, rendered glyph extents or final visibility/occlusion proof.'};

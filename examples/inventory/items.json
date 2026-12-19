@@ -1,0 +1,12 @@
+{
+  "node":"Canvas/Inventory/Items", "rowHeight":64, "fontSize":22, "color":"#E1F3F1",
+  "prefab":"db://assets/InventoryItem.prefab",
+  "items":[
+    "01      Tideheart Prism", "02      Compass of Dawn", "03      Lantern of Mist", "04      Coral Crown",
+    "05      Moonlit Conch", "06      Saltglass Vial", "07      Shallows Map", "08      Sea Pearl",
+    "09      Northwind Rune", "10      Copper Sundial", "11      Azure Compass", "12      Echo Shell",
+    "13      Albatross Feather", "14      Navigator’s Ring", "15      Kelp Wreath", "16      Rose Quartz",
+    "17      Greenwater Key", "18      Deepwater Opal", "19      Frost Anchor", "20      Island Charm",
+    "21      Sunstone Seal", "22      Reef Compass", "23      Golden Oar", "24      Silver Horizon"
+  ]
+}

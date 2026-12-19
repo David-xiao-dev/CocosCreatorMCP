@@ -89,7 +89,8 @@ function preflight(steps, catalog, completed = new Map()) {
       const p = step.params || {};
       if (p.taskId ? p.resumeId !== undefined : !p.resumeId || !p.failedId || p.inputs) throw new Error('Supply taskId or resumeId with failedId.');
     }
-    if (step.op === 'editor.screenshot') throw new Error('Screenshots must use cocos_observe, which returns MCP image content.');
+    if (['editor.screenshot','ui.image'].includes(step.op)) throw new Error('Screenshots must use cocos_observe, which returns MCP image content.');
+    if (step.op === 'ui.compare' && !!step.params?.baselineId === !!step.params?.reference) throw new Error('Expected exactly one baselineId or reference.');
     if (step.fields !== undefined && (!Array.isArray(step.fields) || step.fields.length > 30 || step.fields.some(p => typeof p !== 'string' || (p !== '' && !p.startsWith('/'))))) throw new Error('fields must contain up to 30 JSON pointers.');
     if (step.output && !['summary', 'full', 'none'].includes(step.output)) throw new Error('Invalid output mode.');
     function scan(value, depth = 0) {

@@ -2,6 +2,7 @@
 const { randomUUID } = require('crypto');
 const { outcome } = require('./workflow.cjs');
 const labels = {
+  'ui.design':'导入设计稿','ui.theme':'解析主题','ui.list':'创建列表','ui.image':'预览截图','ui.fixLayout':'修正布局',
   'workflow.history':'查询任务','workflow.cancel':'请求取消','workflow.cleanup':'清理任务','scene.checkpoint':'备份场景','scene.restore':'恢复场景副本',
   'workflow.assert':'检查结果','operation.result':'取回结果','ui.compare':'画面对比','ui.adaptationTest':'分辨率适配',
   'node.create':'创建节点','node.remove':'删除节点','node.inspect':'查看节点','node.resolve':'查找节点',

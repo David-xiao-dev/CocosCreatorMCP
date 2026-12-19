@@ -65,6 +65,10 @@
 ]
 ```
 
+### v1.5.0 UI 操作
+
+通过 `cocos_execute` 对 `ui.design`、`ui.list`、`ui.fixLayout` 先预演再应用。使用 `cocos_observe` 读取 `ui.theme`、`ui.capture`、`ui.compare` 或 PNG 图像 `ui.image`。截图不进入批次。示例参数和恢复步骤见 [UI 指南](UI-LAYOUT.md#可编辑背包)。
+
 批次内 `ui.compare` 和 `ui.adaptationTest` 返回 `passed=false` 时，即使隐藏输出也会停止，返回 `isError` 和 `ASSERTION_FAILED`。原有仅采集差异的批次可在对应步骤与 `op` 同级加 `"onCheckFailure":"report"`，调用方仍需检查 `failedChecks`。其他操作和执行异常不能忽略。单独用 `cocos_observe` 调用 `ui.compare` 仍返回诊断数据。构建状态为 waiting 或 processing 时继续轮询。
 
 ## 超时及续执行
