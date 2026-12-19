@@ -472,6 +472,185 @@
     }
   },
   {
+    "action": "workflow.submit",
+    "name": "workflow_submit",
+    "domain": "workflow",
+    "description": "Queue a named project task. Use alone. Default preview only. Nested refs and dependsOn determine serial order. Explicit accept checks block later steps. Retry only by request.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "steps": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][\\w-]{0,39}$"
+              },
+              "op": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "params": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "dependsOn": {
+                "maxItems": 99,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][\\w-]{0,39}$"
+                }
+              },
+              "phase": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48
+              },
+              "accept": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "format": "starts_with",
+                    "pattern": "^\\/.*"
+                  },
+                  "equals": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "equals"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "op"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        },
+        "budgetMs": {
+          "default": 300000,
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 3600000
+        },
+        "maxRetries": {
+          "default": 2,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "pauseAfter": {
+          "type": "string",
+          "pattern": "^[A-Za-z][\\w-]{0,39}$"
+        }
+      },
+      "required": [
+        "name",
+        "steps"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "workflow.pause",
+    "name": "workflow_pause",
+    "domain": "workflow",
+    "description": "Pause at the next step boundary. Use alone. Resume with workflow.resume.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "taskId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "workflow.report",
+    "name": "workflow_report",
+    "domain": "workflow",
+    "description": "Read compact progress, checks and build evidence. details adds a page of redacted step receipts.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "details": {
+          "default": false,
+          "type": "boolean"
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "taskId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "action": "workflow.history",
     "name": "workflow_history",
     "domain": "workflow",
@@ -491,6 +670,8 @@
           "enum": [
             "queued",
             "running",
+            "pausing",
+            "paused",
             "cancelling",
             "cancelled",
             "interrupted",
@@ -635,7 +816,7 @@
     "action": "workflow.resume",
     "name": "workflow_resume",
     "domain": "workflow",
-    "description": "Preview first. Use taskId for persistent tasks and inputs keyed by remaining step ID. Or use resumeId and failedId for a 5 minute memory checkpoint. Use params to correct the failed step.",
+    "description": "Preview first. For named plan repairs pass back review with identical inputs and dryRun=false. Use taskId with inputs keyed by remaining step ID, params to correct failed step. Or use resumeId and failedId for a 5 minute memory checkpoint.",
     "readOnly": false,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -658,6 +839,10 @@
             },
             "additionalProperties": {}
           }
+        },
+        "review": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         },
         "resumeId": {
           "type": "string",

@@ -47,7 +47,7 @@ function createBuild({ request, project, openPreview }) {
     const t = matches[0];
     if (run.taskId && run.taskId !== t.id) throw new Error('Build task identity changed.');
     if (!run.taskId) { run.taskId = t.id; save(run); }
-    return { runId, taskId: t.id, platform: run.platform, state: t.state, terminal: terminal.has(t.state), progress: t.progress, stage: t.stage, message: t.message, detail: String(t.detailMessage || '').slice(-2000), outputPath: path.join(outputBase(), run.outputName), logDest: t.options?.logDest || null, artifactVerified: false };
+    return { runId, workflowTaskId:run.workflowTaskId, taskId: t.id, platform: run.platform, state: t.state, terminal: terminal.has(t.state), progress: t.progress, stage: t.stage, message: t.message, detail: String(t.detailMessage || '').slice(-2000), outputPath: path.join(outputBase(), run.outputName), logDest: t.options?.logDest || null, artifactVerified: false };
   }
   async function artifacts(p) {
     const run = read(p.runId), state = await status(p.runId), directory = path.join(outputBase(), run.outputName);
@@ -73,7 +73,9 @@ function createBuild({ request, project, openPreview }) {
     }
     walk(directory);
     const kind = validateOutput(run.platform,files);
-    return { runId: run.runId, platform: run.platform, outputPath: directory, state: state.state, kind, skippedLinks, artifactVerified: true, deviceVerified:false, files: files.slice(0, p.limit), fileCount: files.length, totalBytes: bytes, truncated: files.length > p.limit, hashes: !!p.hashes, scope: 'File inventory and entry points only. Native resources require separate compilation and signing.' };
+    const digest=p.hashes?createHash('sha256').update(JSON.stringify(files.slice().sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0))).digest('hex'):undefined;
+    if(digest) save({...read(run.runId),verified:{kind,digest,fileCount:files.length,totalBytes:bytes,verifiedAt:Date.now()}});
+    return { runId: run.runId, workflowTaskId:run.workflowTaskId, digest, platform: run.platform, outputPath: directory, state: state.state, kind, skippedLinks, artifactVerified: true, deviceVerified:false, files: files.slice(0, p.limit), fileCount: files.length, totalBytes: bytes, truncated: files.length > p.limit, hashes: !!p.hashes, scope: 'File inventory and entry points only. Native resources require separate compilation and signing.' };
   }
   async function serve(runId) {
     if (!web(read(runId).platform)) throw new Error('Only Web output can be served.');
@@ -98,7 +100,13 @@ function createBuild({ request, project, openPreview }) {
     const url = `http://127.0.0.1:${server.address().port}/`;
     servers.set(runId, { server, url }); return url;
   }
-  return { async dispose() { for (const item of servers.values()) { item.server.closeAllConnections?.(); item.server.close(); } servers.clear(); }, async dispatch(action, p) {
+  function receipt(runId,taskId){
+    const run=read(runId);
+    if(run.workflowTaskId!==taskId||!run.verified)return;
+    const {kind,digest,fileCount,totalBytes,verifiedAt}=run.verified;
+    return {kind,digest,fileCount,totalBytes,verifiedAt,artifactVerified:true,state:'success',deviceVerified:false};
+  }
+  return { receipt, async dispose() { for (const item of servers.values()) { item.server.closeAllConnections?.(); item.server.close(); } servers.clear(); }, async dispatch(action, p, workflowTaskId) {
     if (action === 'build.platforms') {
       const config = await request('builder', 'query-platform-config');
       return { platforms: config.order.map(id => ({ id, native: config.native.includes(id), dedicatedWorkflow: targets.includes(id), experimental:targets.includes(id)&&!web(id) })), scope: 'Installed plugins only. SDK and device availability require separate checks.' };
@@ -132,7 +140,7 @@ function createBuild({ request, project, openPreview }) {
       if (p.dryRun) return { dryRun: true, options, createsOutput: path.join(outputBase(), outputName), scope:'Configuration only. No SDK or device test.' };
       const tasks = await request('builder', 'query-tasks-info');
       if ((tasks.list || []).some(t => ['waiting','processing'].includes(t.state))) throw new Error('Another Creator build is queued/running. Poll it before starting a new build.');
-      save({ runId, outputName, platform: p.platform, createdAt: new Date().toISOString(), options });
+      save({ runId, workflowTaskId, outputName, platform: p.platform, createdAt: new Date().toISOString(), options });
       try { if (await request('builder', 'add-task', options, false) === false) throw new Error('Creator rejected task.'); }
       catch (error) { throw new Error(`${error.message} Build submission uncertain; inspect build.status runId=${runId} before resubmitting.`); }
       return { ...await status(runId), accepted: true, note: 'Accepted is not finished. Poll status, verify artifacts, then launch and test the built game.' };

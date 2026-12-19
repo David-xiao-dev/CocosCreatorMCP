@@ -8,7 +8,7 @@ const { createResults, collect } = require('./operation-results.cjs');
 
 const MAX_BODY = 2 * 1024 * 1024;
 const MAX_RESPONSE = 24 * 1024 * 1024;
-const IMMEDIATE = new Set(['status', 'operation.status', 'operation.result', 'events', 'workflow.history', 'workflow.cancel','project.cancel']);
+const IMMEDIATE = new Set(['status', 'operation.status', 'operation.result', 'events', 'workflow.history', 'workflow.report','workflow.pause','workflow.cancel','project.cancel']);
 
 async function stillListening(previous) {
   if (!Number.isSafeInteger(previous?.pid) || previous.pid <= 0) return false;
@@ -139,7 +139,8 @@ async function startBridge({ project, version, dispatch, controls = () => ({}), 
         else return send(res, 429, { ok: false, requestId, error: 'Operation queue is full.' });
       }
       const record = { requestId, action, state: 'queued', resultAvailable:false, queuedAt: new Date().toISOString() };
-      const singleCancel = action === 'workflow.execute' && params.steps?.length === 1 && ['workflow.cancel','project.cancel'].includes(params.steps[0]?.op);
+      const singleCancel = action === 'workflow.execute' && !params.persistent && params.steps?.length === 1 &&
+        ['workflow.cancel','workflow.pause','project.cancel','workflow.report','workflow.history','workflow.submit'].includes(params.steps[0]?.op);
       if (action === 'workflow.execute' && params.persistent && !params.dryRun && enqueue) {
         record.taskId = enqueue(params, requestId);
       }
@@ -209,6 +210,11 @@ async function startBridge({ project, version, dispatch, controls = () => ({}), 
   expiry.unref?.();
   return {
     event, getStatus, stdioPids,
+    schedule(work) {
+      const run=queue.then(work);
+      queue=run.catch(()=>{});
+      return run;
+    },
     query(action, params) {
       if (!IMMEDIATE.has(action)) throw new Error('Unknown immediate query.');
       return perform(action, params);

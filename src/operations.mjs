@@ -40,8 +40,23 @@ for (const [domain,types] of Object.entries({
   node:resource,component:z.enum(types),properties:jsonObject.default({}),dryRun:previewOnly
 },domain+'.configure');
 const taskId = z.string().uuid();
+const planId=z.string().regex(/^[A-Za-z][\w-]{0,39}$/);
+const planStep=z.object({
+  id:planId,op:resource,params:jsonObject.optional(),dependsOn:z.array(planId).max(99).optional(),
+  phase:z.string().min(1).max(48).optional(),
+  accept:z.object({path:z.string().startsWith('/'),equals:z.union([z.boolean(),z.number(),z.string().max(256),z.null()])}).strict().optional()
+}).strict();
+tool('workflow_submit','Queue a named project task. Use alone. Default preview only. Nested refs and dependsOn determine serial order. Explicit accept checks block later steps. Retry only by request.',{
+  name:z.string().trim().min(1).max(80),steps:z.array(planStep).min(1).max(100),dryRun:previewOnly,
+  budgetMs:z.number().int().min(100).max(3600000).default(300000),maxRetries:z.number().int().min(0).max(10).default(2),
+  pauseAfter:planId.optional()
+},'workflow.submit');
+tool('workflow_pause','Pause at the next step boundary. Use alone. Resume with workflow.resume.',{taskId},'workflow.pause');
+tool('workflow_report','Read compact progress, checks and build evidence. details adds a page of redacted step receipts.',{
+  taskId,details:z.boolean().default(false),offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(100).default(20)
+},'workflow.report',true);
 tool('workflow_history','List project tasks and conflicts, newest first. Supply taskId for step receipts and attempt counts.', {
-  taskId:taskId.optional(), state:z.enum(['queued','running','cancelling','cancelled','interrupted','failed','unknown','completed','corrupt']).optional(),
+  taskId:taskId.optional(), state:z.enum(['queued','running','pausing','paused','cancelling','cancelled','interrupted','failed','unknown','completed','corrupt']).optional(),
   offset:z.number().int().nonnegative().default(0), limit:z.number().int().min(1).max(50).default(10)
 },'workflow.history',true);
 tool('workflow_cancel','Stop a persistent task before its next step. Run as a single step. Native calls in progress finish first.',{taskId},'workflow.cancel');
@@ -54,8 +69,8 @@ tool('scene_checkpoint','Save current serialized scene, unsaved edits and depend
 tool('scene_restore','Compare a scene checkpoint to the active scene and restore only as a new scene. Defaults to preview. Never overwrites assets or opens the copy.',{
   checkpointId:taskId, url:localUrl.endsWith('.scene'), dryRun:previewOnly
 },'scene.restore');
-tool('workflow_resume','Preview first. Use taskId for persistent tasks and inputs keyed by remaining step ID. Or use resumeId and failedId for a 5 minute memory checkpoint. Use params to correct the failed step.', {
-  taskId:taskId.optional(), inputs:z.record(z.string(),jsonObject).optional(),
+tool('workflow_resume','Preview first. For named plan repairs pass back review with identical inputs and dryRun=false. Use taskId with inputs keyed by remaining step ID, params to correct failed step. Or use resumeId and failedId for a 5 minute memory checkpoint.', {
+  taskId:taskId.optional(), inputs:z.record(z.string(),jsonObject).optional(),review:z.string().regex(/^[a-f0-9]{64}$/).optional(),
   resumeId:taskId.optional(), failedId:resource.optional(), params:jsonObject.optional(), dryRun:previewOnly
 },'workflow.resume');
 for (const op of ['undo','redo']) tool('editor_'+op,'Request one native scene '+op+' and compare serialized scene hashes. Inspect changed before continuing.',{},'editor.'+op);

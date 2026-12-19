@@ -42,6 +42,13 @@ exports.ready = function () {
       if(row.failed) item.className='failed';
       else if(row.warning) item.className='warning';
       item.append(time,message,result);
+      if(row.taskId){
+        const link=document.createElement('button');
+        link.textContent='任务';
+        link.title=row.taskId;
+        link.onclick=()=>call('task-panel','open',row.taskId);
+        item.append(link);
+      }
       fragment.append(item);
     }
     list.replaceChildren(fragment);

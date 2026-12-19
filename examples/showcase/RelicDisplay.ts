@@ -32,9 +32,13 @@ export class RelicDisplay extends Component {
         this.panel.getChildByName('Turn')!.on(Node.EventType.TOUCH_CANCEL,this.release,this);
         this.panel.getChildByName('Try')!.on(Node.EventType.TOUCH_END,this.use,this);
         this.panel.getChildByName('Back')!.on(Node.EventType.TOUCH_END,this.back,this);
-        this.menu.getChildByName('Buy')!.on(Node.EventType.TOUCH_END,this.enter,this);
-        this.menu.getChildByPath('Details/Prism')!.on(Node.EventType.TOUCH_END,this.enter,this);
-        this.menu.getChildByPath('Items/View/Content/Item01')!.on(Node.EventType.TOUCH_END,this.enter,this);
+        if(this.node.getComponent('CollectionGame')){
+            this.node.on('examine',this.enter,this);
+        }else{
+            this.menu.getChildByName('Buy')!.on(Node.EventType.TOUCH_END,this.enter,this);
+            this.menu.getChildByPath('Details/Prism')!.on(Node.EventType.TOUCH_END,this.enter,this);
+            this.menu.getChildByPath('Items/View/Content/Item01')!.on(Node.EventType.TOUCH_END,this.enter,this);
+        }
         screen.on('window-resize',this.fit,this);
         this.back();
     }
@@ -66,7 +70,7 @@ export class RelicDisplay extends Component {
         this.menu.active=true;
         this.panel.active=false;
         this.stage.active=false;
-        this.menu.getChildByPath('Buy/Text')!.getComponent(Label)!.string='Examine relic';
+        if(!this.node.getComponent('CollectionGame'))this.menu.getChildByPath('Buy/Text')!.getComponent(Label)!.string='Examine relic';
     }
     private enter(){
         this.open=true;

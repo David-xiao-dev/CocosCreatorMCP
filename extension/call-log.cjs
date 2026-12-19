@@ -3,6 +3,7 @@ const { randomUUID } = require('crypto');
 const { outcome } = require('./workflow.cjs');
 const labels = {
   'ui.design':'导入设计稿','ui.theme':'解析主题','ui.list':'创建列表','ui.image':'预览截图','ui.fixLayout':'修正布局',
+  'workflow.submit':'提交计划','workflow.pause':'请求暂停','workflow.report':'读取任务报告',
   'workflow.history':'查询任务','workflow.cancel':'请求取消','workflow.cleanup':'清理任务','scene.checkpoint':'备份场景','scene.restore':'恢复场景副本',
   'workflow.assert':'检查结果','operation.result':'取回结果','ui.compare':'画面对比','ui.adaptationTest':'分辨率适配',
   'node.create':'创建节点','node.remove':'删除节点','node.inspect':'查看节点','node.resolve':'查找节点',
@@ -62,10 +63,11 @@ function summary(op,p={},r,error) {
 function createLog() {
   const session=randomUUID(), rows=[];
   let last=0;
-  function record(op,p,result,error) {
+  function record(op,p,result,error,taskId) {
     try {
       const line=summary(op,p,result,error);
-      rows.push({id:++last,time:Date.now(),...line});
+      if(op.startsWith('workflow.'))taskId=taskId||result?.taskId||p?.taskId;
+      rows.push({id:++last,time:Date.now(),...line,...(taskId?{taskId}:{})});
       if(rows.length>300) rows.shift();
     } catch { /* Logging must not affect a command's result. */ }
   }

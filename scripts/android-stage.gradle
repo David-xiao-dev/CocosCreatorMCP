@@ -1,0 +1,8 @@
+// Keep Ninja object paths below the Windows path limit without modifying Creator files.
+gradle.beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.extensions.getByName('androidComponents').finalizeDsl { android ->
+            android.externalNativeBuild.cmake.buildStagingDirectory = new File(System.getenv('COCOS_MCP_CMAKE_STAGE'))
+        }
+    }
+}

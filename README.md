@@ -1,12 +1,12 @@
 # CocosCreatorMCP
 
-[版本开发计划与验收清单](docs/versions/README.md) · [v1.8.0 验收记录](docs/versions/v1.8.0.md) · [可编辑背包样例](docs/UI-LAYOUT.md#可编辑背包)
+[版本开发计划与验收清单](docs/versions/README.md) · [v2.0.0 任务用法与验收记录](docs/versions/v2.0.0.md) · [可编辑背包样例](docs/UI-LAYOUT.md#可编辑背包)
 
 **服务退出与重连** 关闭项目或禁用扩展后，HTTP 子进程随桥接退出。新版 STDIO 每 2 秒检查项目连接，首次等待约 90 秒，连上后持续离线约 10 秒即退出。短暂重载可自动恢复。长时间关闭项目后，在客户端重新连接 MCP。仅关闭控制台页签不会停止后台服务。控制台显示编辑器、HTTP 和最近发送心跳的 STDIO 进程 PID，多客户端可以各有一个 STDIO 进程。
 
 在 **扩展 → Cocos MCP → 调用日志** 打开底部 MCP 页签。原生控制台关闭时会独立打开。每次调用或实际执行的批次步骤显示一行，支持只看失败、自动跟随和清空。日志仅在内存保留最近 300 条，重载扩展后清空。
 
-面向 **Cocos Creator 3.8.8** 的本机 MCP 服务，当前为 **1.8.0 开发预览版**。支持 Streamable HTTP 和 STDIO，可接入兼容 MCP 的 AI 客户端，提供场景编辑、布局与脚本、预制体、资源、动画、游戏预览和构建工作流。
+面向 **Cocos Creator 3.8.8** 的本机 MCP 服务，当前为 **2.0.0 开发预览版**。支持 Streamable HTTP 和 STDIO，可接入兼容 MCP 的 AI 客户端，提供场景编辑、布局与脚本、预制体、资源、动画、游戏预览和构建工作流。
 
 **许可：个人学习和非商业使用免费；商业游戏、公司/组织或客户项目、收费服务，以及原版/修改版再分发，均须事先取得书面授权。** 商业授权联系：[17268680050@163.com](mailto:17268680050@163.com)。详见 [LICENSE](LICENSE) 与 [许可说明](docs/LICENSING.md)。本项目不使用 MIT/Apache/GPL，也不属于 OSI 定义的开源许可。
 
@@ -20,7 +20,7 @@
 
 **普通用户推荐完整扩展 ZIP，无需安装 Node.js、npm 或额外服务器。**
 
-1. 使用本地生成的 **`cocos-creator-mcp-1.8.0-extension.zip`** 或从 [Releases](https://github.com/David-xiao-dev/CocosCreatorMCP/releases) 选择已发布的完整扩展。
+1. 使用本地生成的 **`cocos-creator-mcp-2.0.0-extension.zip`** 或从 [Releases](https://github.com/David-xiao-dev/CocosCreatorMCP/releases) 选择已发布的完整扩展。
 2. 解压，将整个 `cocos-creator-mcp/` 文件夹放进游戏工程的 **`extensions/`**。
 3. 在 Creator 3.8.8 中打开工程，启用扩展，服务会自动启动。
 4. 首次打开「扩展 → Cocos MCP → 控制台」，选择「复制 HTTP 地址」或「复制 STDIO 配置」，添加到所用的 MCP 客户端。
@@ -65,7 +65,7 @@ YourGame/extensions/cocos-creator-mcp/
 | `cocos_execute` | 顺序批量执行，跨步骤引用结果，失败停止 |
 | `cocos_observe` | 只读查询、字段投影、截图图像 |
 
-当前目录包含 137 项操作，`cocos_catalog` 可用 `ops` 一次获取最多 12 项 schema。UI 模板只会生成到真实项目层级，缺少 Canvas 时自动创建 Canvas 和 UI 相机，完成后选中、切换 2D 并定位。数量不代表全编辑器覆盖率。批量参数示例见 [精简工具说明](docs/COMPACT-TOOLS.md)。
+当前目录包含 140 项操作，`cocos_catalog` 可用 `ops` 一次获取最多 12 项 schema。UI 模板只会生成到真实项目层级，缺少 Canvas 时自动创建 Canvas 和 UI 相机，完成后选中、切换 2D 并定位。数量不代表全编辑器覆盖率。批量参数示例见 [精简工具说明](docs/COMPACT-TOOLS.md)。
 
 精简模式减少常驻工具说明；默认摘要、字段投影和结果引用减少重复传输。实测旧 30 工具清单为 18,508 字节，当前 4 工具清单为 3,255 字节，减少 **82.4%**。同一组 4 项读取任务在实际 MCP 测试中，从 4 次执行调用降为 1 次，任务返回 JSON 从 3,566 降为 672 字节；首次 schema 发现另需 1 次调用，报告单独计入。以上是调用与 UTF-8 JSON 数据，不是模型 Token/费用或 Pro 性能比较。运行 `npm run benchmark:workflow` 可复测。
 

@@ -4,7 +4,7 @@
     <div class="actions"><span id="connection" class="connection">连接中</span><button id="open-preview" class="button primary">运行预览</button><button id="refresh" class="button">刷新</button><button id="pause" class="button">暂停编辑</button></div>
   </header>
   <nav aria-label="功能导航">
-    <button data-page="overview">概览</button><button data-page="capabilities">能力目录</button><button data-page="templates">UI 模板</button><button data-page="typography">文字与布局</button><button data-page="uilayout">UI 适配</button><button data-page="sceneview">场景视图</button><button data-page="prefabs">预制体</button><button data-page="workflows">资源与构建</button><button data-page="activity">操作记录</button><button data-page="settings">连接与设置</button>
+    <button data-page="overview">概览</button><button data-page="capabilities">能力目录</button><button data-page="templates">UI 模板</button><button data-page="typography">文字与布局</button><button data-page="uilayout">UI 适配</button><button data-page="sceneview">场景视图</button><button data-page="prefabs">预制体</button><button data-page="workflows">资源与构建</button><button data-page="tasks">任务</button><button data-page="activity">操作记录</button><button data-page="settings">连接与设置</button>
   </nav>
   <main>
     <div id="notice" role="status" hidden></div>
@@ -31,6 +31,8 @@
       <article class="card"><h3>参考图</h3><label for="reference-path">本机 PNG/JPG/GIF/WebP 绝对路径</label><input id="reference-path" type="text" placeholder="C:\\design\\ui.png"/><div class="columns"><div><label for="reference-x">X</label><input id="reference-x" type="number" value="0"/><label for="reference-y">Y</label><input id="reference-y" type="number" value="0"/><label for="reference-sx">横向缩放</label><input id="reference-sx" type="number" min="0.01" step="0.01" value="1"/></div><div><label for="reference-sy">纵向缩放</label><input id="reference-sy" type="number" min="0.01" step="0.01" value="1"/><label for="reference-opacity">透明度（0–100）</label><input id="reference-opacity" type="number" min="0" max="100" value="50"/><div class="actions"><button class="button" data-reference-image="inspect">读取</button><button class="button" data-reference-image="add">添加/切换</button><button class="button primary" data-reference-image="configure">应用变换</button><button class="button" data-reference-image="refresh">刷新</button><button class="button" data-reference-image="clear">清空</button></div></div></div></article>
       <pre id="scene-view-result">场景视图状态和参考图结果显示在这里。</pre>
     </section>
+    <section id="tasks" hidden><h2>项目任务</h2><select id="task-list" aria-label="最近任务"></select>
+      <p id="task-status"></p><div id="task-actions"></div><pre id="task-error"></pre><div id="task-steps"></div></section>
     <section id="activity" hidden><h2>操作记录</h2><p class="muted">显示最近 30 条请求。批量失败会停止后续步骤，已完成编辑仍然保留；超时后请用请求 ID 查询状态。</p><div id="history"></div></section>
     <section id="workflows" hidden><h2>资源、动画与构建</h2><p class="muted">资源填 URL 或 UUID。读取结果有范围与预算限制；动画采样读取曲线，实际播放请在游戏预览中验证。</p>
       <article class="card"><h3>资源依赖</h3><label for="resource-asset">资源</label><input id="resource-asset" type="text" placeholder="db://assets/角色.json"/><label for="resource-direction">图方向</label><select id="resource-direction"><option value="dependencies">依赖资源</option><option value="users">被谁引用</option><option value="both">双向</option></select><div class="actions"><button class="button" data-workflow="asset.info">资源信息</button><button class="button primary" data-workflow="asset.graph">查询依赖图</button></div><p class="muted">替换资源请让 AI 使用 asset.replace.plan 检查影响范围，再 apply。写入会保留本地备份；不会迁移运行时字符串路径。</p></article>

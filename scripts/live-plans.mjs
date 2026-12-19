@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {BridgeClient} from '../src/client.mjs';
+import {randomUUID} from 'node:crypto';
+const index=process.argv.indexOf('--project');
+if(index<0||!process.argv[index+1])throw Error('Use --project <disposable project> with a saved blank scene.');
+const client=new BridgeClient(process.argv[index+1]);
+const call=async(op,p={})=>(await client.call(op,p)).result;
+const tree=await call('scene.tree');
+assert.equal(tree.name,'Blank');
+const prefix='Test'+randomUUID().slice(0,8);
+const steps=Array.from({length:10},(_,i)=>({id:'make'+(i+1),op:'node.create',params:{name:prefix+i,parent:tree.uuid}}));
+const send=async(op,params)=>{
+  const r=await call('workflow.execute',{steps:[{id:'request',op,params,output:'full'}]});
+  assert.ok(r.ok,JSON.stringify(r.failed));
+  return r.steps[0].result;
+};
+const p={name:'Pause test',pauseAfter:'make4',steps};
+assert.equal((await send('workflow.submit',p)).plan.length,10);
+const {taskId}=await send('workflow.submit',{...p,dryRun:false});
+let r;
+for(let i=0;i<120;i++){
+  await new Promise(resolve=>setTimeout(resolve,200));
+  r=await send('workflow.report',{taskId,details:true});
+  if(!['running','queued','pausing'].includes(r.state))break;
+}
+assert.equal(r.state,'paused',JSON.stringify(r));
+assert.equal(r.completed,4);
+const before=Date.now();
+const preview=await send('workflow.resume',{taskId});
+assert.ok(preview.canResume,JSON.stringify(preview));
+const result=await send('workflow.resume',{taskId,review:preview.review,dryRun:false});
+assert.equal(result.state,'completed');
+const elapsedMs=Date.now()-before;
+r=await send('workflow.report',{taskId,details:true});
+assert.ok(r.steps.every(s=>s.attempts===1));
+const ids=r.steps.map(s=>s.result);
+assert.equal(new Set(ids).size,10);
+for(const [i,id] of ids.entries())assert.equal((await call('node.resolve',{target:prefix+i})).uuid,id);
+console.log(JSON.stringify({taskId,completed:r.completed,elapsedMs,ids}));
+await call('node.remove',{uuids:ids});
+await call('scene.save');

@@ -13,6 +13,69 @@ import { BridgeClient } from '../src/client.mjs';
 
 const make = {id:'make',op:'node.create',params:{name:'Box'},output:'none'};
 const gate = {id:'gate',op:'workflow.assert',params:{actual:0,expected:1,operator:'equals'}};
+const plan=(steps,options={})=>({name:'Plan',dryRun:false,budgetMs:300000,maxRetries:2,steps,...options});
+async function submit(tasks,p){
+  const done=Promise.withResolvers();
+  const {taskId}=await tasks.submit(p,async work=>done.resolve(await work()));
+  await done.promise;
+  return taskId;
+}
+test('named plans sort refs, validate unknowns and reject cycles before enqueue',async t=>{
+  const {tasks}=setup(t,()=>assert.fail());
+  const read={id:'read',op:'node.inspect',params:{uuid:{$ref:'make#'}}};
+  const dry=steps=>tasks.submit(plan(steps,{dryRun:true}));
+  assert.deepEqual((await dry([read,make])).plan.map(s=>s.id),['make','read']);
+  for(const steps of [[make,make],[read],[{...make,dependsOn:['read']},read],[{...make,op:'unknown'}],[{...make,op:'workflow.submit'}]])await assert.rejects(dry(steps));
+  assert.equal(tasks.history({}).total,0);
+});
+test('acceptance failure after a write retains the receipt and blocks replay',async t=>{
+  const {tasks}=setup(t,()=>({uuid:'item',secret:'private-output'}));
+  const taskId=await submit(tasks,plan([{...make,accept:{path:'/secret',equals:'private-expected'}}]));
+  const r=tasks.report({taskId,details:true});
+  assert.equal(r.state,'failed');
+  assert.equal(r.verified,0);
+  assert.doesNotMatch(JSON.stringify(r),/private-/);
+  assert.equal((await tasks.resume({taskId,dryRun:true})).conflicts[0].kind,'writeAlreadyApplied');
+});
+test('pause waits for the receipt and resumes only the suffix after recreation',async t=>{
+  let taskId;
+  const {tasks,create}=setup(t,()=>{tasks.pause(taskId);return 'id';});
+  const start=Promise.withResolvers();
+  ({taskId}=await tasks.submit(plan([make,{...make,id:'end'}]),async work=>start.resolve(await work())));
+  await start.promise;
+  assert.equal(tasks.report({taskId}).state,'paused');
+  const next=create();
+  assert.equal((await next.resume({taskId,dryRun:false})).state,'completed');
+  assert.deepEqual(next.report({taskId,details:true,offset:1,limit:1}).steps.map(s=>s.attempts),[1]);
+});
+test('repair review binds task, input and prior state, exhausted retries stop execution',async t=>{
+  const {tasks}=setup(t,(op,p)=>assertScalar(p));
+  const taskId=await submit(tasks,plan([gate],{maxRetries:1}));
+  const p={taskId,dryRun:true,params:{...gate.params,actual:2}};
+  const {review,changes}=await tasks.resume(p);
+  assert.equal(changes[0].id,'gate');
+  assert.equal((await tasks.resume({...p,dryRun:false,review,params:gate.params})).failed.code,'RESUME_BLOCKED');
+  assert.equal((await tasks.resume({...p,dryRun:false,review})).state,'failed');
+  assert.equal((await tasks.resume(p)).conflicts[0].kind,'retryBudget');
+});
+test('no improvement after two retries stops further review even with budget',async t=>{
+  const {tasks}=setup(t,(op,p)=>assertScalar(p));
+  const taskId=await submit(tasks,plan([gate],{maxRetries:5}));
+  for(let i=0;i<2;i++){
+    const {review}=await tasks.resume({taskId,dryRun:true});
+    await tasks.resume({taskId,dryRun:false,review});
+  }
+  assert.equal((await tasks.resume({taskId,dryRun:true})).conflicts[0].kind,'noImprovement');
+});
+test('time budget and unload both stop at step boundaries',async t=>{
+  let now=0;
+  t.mock.method(Date,'now',()=>now);
+  const {tasks}=setup(t,()=>{now+=200;return 'id'});
+  const taskId=await submit(tasks,plan([make,gate],{budgetMs:100}));
+  assert.equal(tasks.report({taskId}).failed.code,'BUDGET_EXCEEDED');
+  tasks.stop();
+  await assert.rejects(tasks.submit(plan([make])),/unloading/);
+});
 function setup(t, dispatch) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'tasks-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -22,6 +85,37 @@ function setup(t, dispatch) {
   const create=()=>createTasks({project,catalog,batch,recovery,check:()=>{}});
   return {create,root,tasks:create(),records:createRecords(project,'tasks'),recovery};
 }
+test('cancelling during build submission preserves the native run and skips later steps',async t=>{
+  const started=Promise.withResolvers(),finish=Promise.withResolvers(),done=Promise.withResolvers();
+  const runId=randomUUID();
+  const {tasks}=setup(t,async op=>{
+    assert.equal(op,'build.start');
+    started.resolve();
+    await finish.promise;
+    return {runId,platform:'web-mobile',state:'processing',accepted:true};
+  });
+  const build={id:'exportGame',op:'build.start',params:{scenes:['db://assets/Main.scene']}};
+  const {taskId}=await tasks.submit(plan([build,make]),async work=>done.resolve(await work()));
+  await started.promise;
+  assert.equal(tasks.cancel(taskId).state,'cancelling');
+  finish.resolve();
+  await done.promise;
+  const r=tasks.report({taskId,details:true});
+  assert.equal(r.state,'cancelled');
+  assert.equal(r.builds[0].state,'processing');
+  assert.equal(r.builds[0].runId,runId);
+  assert.equal(r.steps[1].attempts,0);
+});
+test('project identity prevents cross-project report and resume, even for copied receipts',async t=>{
+  const first=setup(t,()=> 'created');
+  const second=setup(t,()=>assert.fail());
+  const taskId=await submit(first.tasks,plan([make]));
+  assert.throws(()=>second.tasks.report({taskId}),/Unknown recovery/);
+  const dir=path.join('local','cocos-mcp','tasks');
+  fs.mkdirSync(path.join(second.root,dir),{recursive:true});
+  fs.copyFileSync(path.join(first.root,dir,taskId+'.json'),path.join(second.root,dir,taskId+'.json'));
+  await assert.rejects(second.tasks.resume({taskId,dryRun:false}),/project mismatch/);
+});
 test('new process distinguishes queued, started and received writes without replay',async t=>{
   let edits=0;
   const {create,tasks,records}=setup(t,()=>edits++);

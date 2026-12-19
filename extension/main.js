@@ -51,7 +51,7 @@ async function checkImport(source) {
 async function check(action, params = {}, preflight = false) {
   if (action === 'workflow.execute') return;
   const op = catalog.find(item => item.action === action);
-  if (settings.paused && !op?.readOnly && action !== 'workflow.cancel') throw new Error('Editor writes are paused in the Cocos MCP control panel.');
+  if (settings.paused && !op?.readOnly && !['workflow.cancel','workflow.pause','project.cancel'].includes(action)) throw new Error('Editor writes are paused in the Cocos MCP control panel.');
   if (!settings.allowScripts && ['editor.script', 'editor.request'].includes(action)) throw new Error('Advanced script/message access is disabled in the Cocos MCP control panel.');
   if (preflight && action === 'workflow.resume' && typeof params.resumeId === 'string') {
     const { steps, prior } = readCheckpoint(params);
@@ -109,7 +109,8 @@ function readCheckpoint(p) {
 const callLog = require('./call-log.cjs').createLog();
 async function batch(p, options = {}) {
   return workflow.execute(p.steps, {
-    catalog, dispatch, check, dryRun: !!p.dryRun, ...options, record: callLog.record,
+    catalog, dispatch:(op,p,capture)=>dispatch(op,p,capture,options.taskId), check, dryRun: !!p.dryRun, ...options,
+    record:(op,params,result,error)=>callLog.record(op,params,result,error,options.taskId),
     progress: progress => bridge?.event('workflow.step', progress),
     async checkpoint(steps, results, priorChecks) {
       if (steps.some(s => s.op === 'workflow.resume')) return;
@@ -228,12 +229,15 @@ async function openPreviewUrl(url, p) {
   return { windowId: win.id, url: url.href, loaded: true, runtimeVerified: false, note: 'Page loaded, not proof the game is ready. Observe screenshot and runtime evidence, then use editor.input.' };
 }
 
-async function dispatch(action, p, capture) {
+async function dispatch(action, p, capture, workflowTaskId) {
   await check(action, p);
   const operation = catalog.find(op => op.action === action);
   if (operation) { p = workflow.defaults(operation.inputSchema, p || {}); workflow.validate(operation.inputSchema, p); }
   if (['status', 'operation.status', 'operation.result', 'events'].includes(action)) return bridge.query(action, p);
   if (action === 'workflow.history') return tasks.history(p);
+  if (action === 'workflow.report') return tasks.report(p);
+  if (action === 'workflow.pause') return tasks.pause(p.taskId);
+  if (action === 'workflow.submit') return tasks.submit(p,work=>bridge.schedule(work));
   if (action === 'workflow.cancel') return tasks.cancel(p.taskId);
   if (action === 'workflow.cleanup') return tasks.cleanup(p);
   if (action === 'scene.checkpoint') return recovery.checkpoint(p);
@@ -259,7 +263,7 @@ async function dispatch(action, p, capture) {
     }
     return win.webContents.executeJavaScript(`(${runtimeBrowser.toString()})(${JSON.stringify({ ...p, op:action, domain: action.split('.')[0] })})`);
   }
-  if (action.startsWith('build.')) return build.dispatch(action, p);
+  if (action.startsWith('build.')) return build.dispatch(action, p, workflowTaskId);
   if (['font.inspect','text.inspect','text.configure','ui.measure','ui.validate'].includes(action)) return typography.dispatch(action,p);
   if (action === 'ui.layout') return uiLayout.dispatch(action, p);
   if (['ui.theme','ui.design','ui.list'].includes(action)) return design(action,p);
@@ -270,7 +274,7 @@ async function dispatch(action, p, capture) {
   if (['node.resolve', 'component.properties', 'component.patch', 'script.status', 'script.attach', 'button.events'].includes(action)) return development.dispatch(action, p);
   if (action === 'workflow.assert') return workflow.assertScalar(p);
   if (action === 'workflow.execute') {
-    if (p.persistent && p.dryRun && p.steps?.some(s=>['workflow.resume','workflow.cancel','workflow.cleanup'].includes(s.op))) {
+    if (p.persistent && p.dryRun && p.steps?.some(s=>['workflow.submit','workflow.pause','workflow.resume','workflow.cancel','workflow.cleanup'].includes(s.op))) {
       throw new Error('Task control operations require a non-persistent batch.');
     }
     return p.persistent && !p.dryRun ? tasks.runQueued(p,capture) : batch(p, { capture });
@@ -566,13 +570,14 @@ exports.load = async function () {
   } catch (error) { if (error.code !== 'ENOENT') console.warn('[Cocos MCP] Ignoring invalid settings:', error.message); }
   const project = () => Editor.Project.path;
   recovery = require('./scene-recovery.cjs').createRecovery({ project, request });
-  tasks = require('./tasks.cjs').createTasks({ project, catalog, batch, check, recovery });
+  tasks = require('./tasks.cjs').createTasks({ project, catalog, batch, check, recovery, buildReceipt:build.receipt });
   bridge = await startBridge({ project: project(), version: Editor.App.version, dispatch, enqueue:tasks.enqueue, record: callLog.record, controls: () => ({ ...settings }) });
   httpService = require('./service.cjs').service(Editor.Project.path, connection({ directory: __dirname, project: Editor.Project.path }));
   await httpService.load();
   console.log('[Cocos MCP] Local bridge ready for project:', Editor.Project.path);
 };
 exports.unload = async function () {
+  tasks?.stop?.();
   projectTools.dispose();
   scenePages.invalidate();
   try {
@@ -602,7 +607,25 @@ async function runTemplate(id, dryRun, run) {
   }
   return output;
 }
+let taskFocus;
 exports.methods = {
+  async taskPanel(action,taskId,review) {
+    if(action==='open'){
+      taskFocus=taskId||'latest';
+      return Editor.Panel.open('cocos-creator-mcp.advanced');
+    }
+    if(action==='focus'){
+      const focus=taskFocus;
+      taskFocus=undefined;
+      return focus||null;
+    }
+    if(action==='list') return tasks.history({limit:30}).tasks;
+    if(action==='detail') return tasks.report({taskId,details:true,limit:100});
+    if(action==='pause') return tasks.pause(taskId);
+    if(action==='cancel') return tasks.cancel(taskId);
+    if(action==='resume') return (await bridge.runLocal('workflow.resume',{taskId,review,dryRun:!review})).result;
+    throw Error('Unknown task panel action.');
+  },
   async openLog() {
     const name = 'cocos-creator-mcp.log';
     if (await Editor.Panel.has(name)) return Editor.Panel.focus(name);
@@ -642,6 +665,7 @@ exports.methods = {
     if (action !== 'status') await httpService.control(action, value);
     const { project, editorVersion, history } = bridge.dashboard();
     return { project, editorVersion, editorPid:process.pid, stdioPids:bridge.stdioPids(), ...settings, http:httpService.status(), config:setup.config, toml:setup.toml, version:require('./package.json').version,
+      currentTask: tasks.current(),
       recent:history.slice(0,8).map(({queuedAt,action,state})=>({queuedAt,action,state})) };
   },
   dashboard() {

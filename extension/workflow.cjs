@@ -73,6 +73,35 @@ function validate(schema, value, { root = schema, previous, path = '$', depth = 
   } else if (schema.type === 'boolean' && typeof value !== 'boolean') fail('expected boolean');
   else if (schema.type === 'null' && value !== null) fail('expected null');
 }
+function compilePlan(p,catalog){
+  if(!Array.isArray(p.steps)||!p.steps.length||p.steps.length>100)throw Error('Expected 1-100 plan steps.');
+  const byId=new Map(p.steps.map(s=>[s.id,s])),seen=new Set(),pending=new Set(),ordered=[];
+  if(byId.size!==p.steps.length)throw Error('Duplicate step ID.');
+  if(p.pauseAfter&&!byId.has(p.pauseAfter))throw Error('Unknown pauseAfter step.');
+  for(const s of p.steps)if(['workflow.submit','workflow.resume','workflow.cancel','workflow.pause','workflow.cleanup','project.cancel'].includes(s.op))throw Error('Task controls cannot be nested.');
+  function visit(id){
+    if(seen.has(id))return;
+    if(pending.has(id))throw Error('Cyclic dependency at '+id);
+    const s=byId.get(id);
+    if(!s)throw Error('Unknown dependency '+id);
+    pending.add(id);
+    const deps=new Set(s.dependsOn||[]);
+    function collect(v,depth=0){
+      if(depth>80)throw Error('Plan input too deep.');
+      if(isRef(v))deps.add(v.$ref.split('#')[0]);
+      else if(v && typeof v==='object')for(const item of Object.values(v))collect(item,depth+1);
+    }
+    collect(s.params);
+    for(const dep of deps)visit(dep);
+    seen.add(id);pending.delete(id);
+    ordered.push({...s,dependsOn:[...deps]});
+  }
+  for(const s of p.steps)visit(s.id);
+  for(const s of ordered)if(s.accept && !refPattern.test('id#'+s.accept.path))throw Error('Invalid acceptance pointer.');
+  const steps=ordered.map(({id,op,params})=>({id,op,params:params||{},output:'none'}));
+  preflight(steps,catalog);
+  return {steps,ordered};
+}
 function preflight(steps, catalog, completed = new Map()) {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 100) throw new Error('Use 1–100 steps.');
   const previous = new Map();
@@ -84,7 +113,7 @@ function preflight(steps, catalog, completed = new Map()) {
     }
     const operation = catalog.find(op => op.action === step.op);
     if (!operation) throw new Error(`Unknown operation: ${step.op}`);
-    if (step.op === 'workflow.cancel' && steps.length !== 1) throw new Error('Use workflow.cancel alone.');
+    if (['workflow.cancel','workflow.pause','workflow.submit'].includes(step.op) && steps.length!==1)throw Error('Use '+step.op+' alone.');
     if (step.op === 'project.cancel' && steps.length !== 1) throw new Error('Use project.cancel alone.');
     if (step.op === 'script.diagnose' && !step.params?.asset && step.params?.mode!=='project') throw Error('Supply a script asset or mode=project.');
     if (step.op === 'component.properties' && (step.params?.batch ? step.params.node || step.params.component : !step.params?.node || !step.params?.component)) throw Error('Supply node and component, or batch.');
@@ -115,14 +144,20 @@ function preflight(steps, catalog, completed = new Map()) {
       }
     }
     if (!completed.has(step.id)) {
-      scan(step.params);
-      validate(operation.inputSchema, step.params || {}, { previous });
+      if(step.op==='workflow.submit'){
+        validate(operation.inputSchema,step.params||{});
+        compilePlan(step.params,catalog);
+      }else{
+        scan(step.params);
+        validate(operation.inputSchema, step.params || {}, { previous });
+      }
     }
     previous.set(step.id, null);
   }
   return steps.map(step => ({ id: step.id, op: step.op, readOnly: catalog.find(op => op.action === step.op).readOnly }));
 }
 function defaults(schema, value, root = schema) {
+  if (isRef(value)) return value;
   if (schema.$ref) return defaults(pointer(root, schema.$ref.slice(1)), value, root);
   if (value === undefined && Object.hasOwn(schema, 'default')) return JSON.parse(JSON.stringify(schema.default));
   if (schema.type === 'object' && value && typeof value === 'object') {
@@ -137,6 +172,7 @@ function defaults(schema, value, root = schema) {
   return value;
 }
 function compact(action, value) {
+  if(['workflow.submit','workflow.report'].includes(action)||action==='workflow.resume'&&value?.dryRun)return value;
   if(action==='runtime.recording')return value;
   if(action==='render.model' && value?.subAssets){
     const {subAssets,dependencies,...rest}=value;
@@ -212,7 +248,12 @@ function visualFailure(step, params, result) {
 }
 async function execute(steps, { catalog, dispatch, check = () => {}, progress = () => {}, dryRun = false, prior = new Map(), checkpoint, record = () => {}, ready, capture, priorChecks = [], journal }) {
   const plan = preflight(steps, catalog, prior);
-  for (const item of steps.slice(prior.size)) await check(item.op, resolve(item.params || {}, prior, true), true);
+  for (const item of steps.slice(prior.size)) {
+    if (item.op==='workflow.submit') {
+      await check(item.op,item.params,true);
+      for(const step of compilePlan(item.params,catalog).steps) await check(step.op,step.params,true);
+    } else await check(item.op, resolve(item.params || {}, prior, true), true);
+  }
   if (dryRun) return { ok: true, dryRun: true, plan, note: 'Checked schema, references and permissions on known targets. Dynamic values and permissions are checked again at execution. No edits made.' };
   ready?.();
   const results = new Map(prior);
@@ -222,7 +263,7 @@ async function execute(steps, { catalog, dispatch, check = () => {}, progress = 
     let params, result;
     try {
       const operation = catalog.find(op => op.action === step.op);
-      params = defaults(operation.inputSchema, resolve(step.params || {}, results));
+      params = defaults(operation.inputSchema, step.op==='workflow.submit'?step.params:resolve(step.params || {}, results));
       validate(operation.inputSchema, params);
       await check(step.op, params);
       await journal?.start(step, params);
@@ -272,4 +313,4 @@ async function execute(steps, { catalog, dispatch, check = () => {}, progress = 
   }
   return { ok: true, atomic: false, completed: completed.length, steps: completed, ...(failedChecks.length ? { failedChecks } : {}) };
 }
-module.exports = { isRef, pointer, resolve, validate, defaults, preflight, summary, compact, execute, outcome, assertScalar };
+module.exports = { isRef, pointer, resolve, validate, defaults, preflight, summary, compact, execute, outcome, assertScalar, compilePlan };

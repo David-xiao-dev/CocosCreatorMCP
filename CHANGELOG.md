@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0 (local preview)
+
+- Submit ordered, pausable plans through the existing compact MCP tools. Inspect required checks, step receipts and build evidence from Creator or a paginated report.
+- Preview changes before retrying a failed plan. Bound retries and refuse to replay uncertain or already applied writes.
+- Add the Collection challenge, purchase, 3D exhibit and reload example. Web gameplay was tested locally. Android debug packages and mini-game exports still require device testing.
+
 ## 1.8.0
 
 - Inspect imported models, camera visibility and material slots. Copy and rebind a project material or explicitly edit its shared asset with revision and backup checks.

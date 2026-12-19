@@ -17,7 +17,7 @@ exports.template = `<section id="quick">
 <label><input id="auto" type="checkbox"> 随项目启动 HTTP 服务</label>
 <div class="line"><span>端口</span><input type="number" min="1024" max="65535" id="number"><button id="restart">应用并重启</button><button id="stop">停止</button></div>
 <p>仅限本机。端口被占用时自动更换，请重新复制地址。</p>
-<button id="more">高级工具</button> <button id="codex" title="创建当前项目的 .codex/config.toml，已有文件会保留">配置 Codex</button> <button id="toml">复制 TOML</button>
+<button id="tasks">任务</button> <button id="more">高级工具</button> <button id="codex" title="创建当前项目的 .codex/config.toml，已有文件会保留">配置 Codex</button> <button id="toml">复制 TOML</button>
 </details>
 <details><summary>最近操作</summary><button id="openLog">打开 MCP 调用日志</button><pre id="log"></pre></details>
 </section>`;
@@ -66,6 +66,10 @@ exports.ready=function(){
    $('processes').textContent='编辑器 PID '+d.editorPid+' · HTTP PID '+(h.pid || '无')+' · STDIO PID '+(d.stdioPids.join(', ') || '未连接');
    $('project').textContent=d.project;
    $('last').textContent='Creator '+d.editorVersion+(d.paused?' · 编辑已暂停':'')+(h.activity?' · 最近请求 '+new Date(h.activity).toLocaleTimeString():'');
+   const task=d.currentTask;
+   $('tasks').textContent=task?'任务 '+task.completed+'/'+task.total:'任务';
+   $('tasks').title=task?.name||'查看任务记录';
+   $('tasks').onclick=()=>run(()=>Editor.Message.request('cocos-creator-mcp','task-panel','open',task?.taskId));
    $('stop').disabled=$('copy').disabled=!h.running;
    $('json').disabled=!d.config;
    $('log').textContent=d.recent.map(r=>new Date(r.queuedAt).toLocaleTimeString()+'  '+r.action+'  '+(r.outcome || r.state)).join('\n')||'暂无操作';

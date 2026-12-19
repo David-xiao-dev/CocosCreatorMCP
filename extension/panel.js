@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const call = (message, ...args) => Editor.Message.request('cocos-creator-mcp', message, ...args);
-const tabs = ['overview', 'capabilities', 'templates', 'typography', 'uilayout', 'sceneview', 'prefabs', 'workflows', 'activity', 'settings'];
+const tabs = ['overview', 'capabilities', 'templates', 'typography', 'uilayout', 'sceneview', 'prefabs', 'workflows', 'tasks', 'activity', 'settings'];
 exports.template = fs.readFileSync(path.join(__dirname, 'panel.html'), 'utf8');
 exports.style = fs.readFileSync(path.join(__dirname, 'panel.css'), 'utf8');
 exports.$ = { root: '#app' };
@@ -254,6 +254,63 @@ exports.ready = function () {
       actions.append(copyButton); card.append(actions); list.append(card);
     }
   }
+  const taskCall=(...args)=>call('task-panel',...args);
+  const taskList=$('#task-list');
+  let taskId,review,taskBusy=false;
+  const states={started:'执行中',pending:'待执行',queued:'排队中',running:'执行中',pausing:'暂停中',paused:'已暂停',cancelling:'取消中',cancelled:'已取消',completed:'已完成',failed:'失败',unknown:'待核对',interrupted:'已中断',corrupt:'记录损坏'};
+  async function showTasks(){
+    if(taskBusy||closed)return;
+    taskBusy=true;
+    try{
+      const focus=await taskCall('focus');
+      if(focus){taskId=focus==='latest'?null:focus;review=null;select('tasks');}
+      if(selected!=='tasks')return;
+      const list=await taskCall('list');
+      if(taskId&&!list.some(t=>t.taskId===taskId))list.unshift(await taskCall('detail',taskId));
+      taskList.replaceChildren(...list.map(t=>{
+        const item=row('option','',(t.name||t.taskId.slice(0,8))+' · '+states[t.state]);
+        item.value=t.taskId;return item;
+      }));
+      const actions=$('#task-actions'),steps=$('#task-steps');
+      actions.replaceChildren();steps.replaceChildren();text('#task-error','');
+      if(!list.length){text('#task-status','暂无任务');return;}
+      taskList.value=taskId=taskId||list[0].taskId;
+      const t=await taskCall('detail',taskId);
+      if(t.taskId!==taskId)return;
+      text('#task-status',[states[t.state],t.completed+'/'+t.total+' 步',t.name?'验收 '+t.verified+'/'+t.required:'',Math.round(t.elapsedMs||0)+' ms',taskId].filter(Boolean).join(' · '));
+      text('#task-error',t.failed?JSON.stringify(t.failed,null,2):'');
+      for(const b of t.builds||[])steps.append(row('pre','muted',JSON.stringify(b,null,2)));
+      function button(action,label){
+        const b=row('button','',label);
+        b.onclick=async()=>{
+          b.disabled=true;
+          try{
+            const result=await taskCall(action,t.taskId,review);
+            review=null;
+            if(result.dryRun){
+              if(result.canResume && result.review){
+                review=result.review;
+                notify('从 '+result.next+' 继续，跳过已完成的 '+result.completed+' 步。');
+              }else notify(JSON.stringify({缺少输入:result.missing,冲突:result.conflicts}));
+            }else if(result.ok===false)notify(result.failed?.error||'任务停止');
+          }catch(e){notify(e.message);}
+          finally{showTasks();}
+        };
+        actions.append(b);
+      }
+      if(['queued','running'].includes(t.state))button('pause','暂停');
+      if(['queued','running','pausing','paused'].includes(t.state))button('cancel','取消后续步骤');
+      if(t.name&&['paused','cancelled','interrupted','failed'].includes(t.state))button('resume',review?'确认继续':'预演继续');
+      for(const s of t.steps){
+        const line=[s.phase,s.id,s.op,states[s.state],s.required?(s.verified?'验收通过':'待通过'):'',s.durationMs!=null?s.durationMs+' ms':''].filter(Boolean).join(' · ');
+        steps.append(row('p','',line));
+        if(s.target||s.result||s.dependsOn?.length)steps.append(row('pre','muted',JSON.stringify({依赖:s.dependsOn?.length?s.dependsOn:undefined,目标:s.target,回执:s.result})));
+      }
+    }catch(e){text('#task-error',e.message);}
+    finally{taskBusy=false;}
+  }
+  taskList.onchange=()=>{taskId=taskList.value;review=null;showTasks();};
+  $('[data-page="tasks"]').addEventListener('click',()=>setTimeout(showTasks,0));
   function activity() {
     const list = $('#history'); list.replaceChildren();
     if (!data.history?.length) { list.append(row('p', 'muted', '还没有操作记录。连接 AI 客户端后，执行过程会显示在这里。')); return; }
@@ -288,6 +345,7 @@ exports.ready = function () {
       $('#copy-config').disabled = !data.installationReady;
       $('#copy-json').disabled = !data.installationReady;
       activity();
+      await showTasks();
       if (first) { capabilities(); templates(); }
     } catch (error) { notify(error.message); }
     finally { busy = false; }
