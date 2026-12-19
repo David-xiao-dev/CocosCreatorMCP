@@ -27,7 +27,62 @@
 
 批量是编辑器队列中的一个请求，其他批量不会插入其中。所有步骤的固定参数及引用方向先预检查；引用解析后的类型在各步骤执行前再检查。人工界面操作仍可能改变状态，因此这不是编辑器锁，也不是事务。
 
-失败返回 `failed`、已完成 `steps` 和 `skipped`，前面修改仍保留。`dryRun` 只检查计划参数，不能证明资源存在、场景可修改或未来引用值一定正确。不要用“再跑一次整个批量”修复部分失败。
+失败返回 `failed`、已完成 `steps` 和 `skipped`，前面修改仍保留。`dryRun` 检查计划参数、引用方向和已知目标权限。执行时会重新校验解析后的值和当前权限。预演无法证明未来引用值正确或操作一定能成功。
+
+## beta.1 持久任务
+
+在已保存的普通项目场景中，向 `cocos_execute` 传入下列参数。持久化默认关闭，短批次继续使用内存断点。顶层 `dryRun:true` 不会创建任务或场景备份。
+
+```json
+{
+  "persistent": true,
+  "steps": [
+    {"id":"backup","op":"scene.checkpoint"},
+    {"id":"create","op":"node.create","params":{"name":"Inventory"},"output":"none"},
+    {"id":"inspect","op":"node.inspect","params":{"uuid":{"$ref":"create#"}},"fields":["/name/value"]},
+    {"id":"save","op":"scene.save"}
+  ]
+}
+```
+
+1. 用 `cocos_observe` 调用 `workflow.history`。按 state、offset 和 limit 筛选，或传 taskId 查看步骤及尝试次数。超时后可先查 `operation.status` 取 taskId。重启后用历史记录中的 requestId 定位。
+2. 取消时单独用一个非持久批次执行 `workflow.cancel` 并传 taskId。排队任务直接取消，运行中的原生调用返回后才会停止。已写入的内容保留。
+3. 用普通批次单独执行 `workflow.resume`，参数为 `{"taskId":"任务 UUID","dryRun":true}`。检查 canResume、conflicts、missing 和下一步 next。用 inputs 按步骤 ID 补传完整参数，可用 params 修正下一步。此处 dryRun 放在步骤 params 里。确认后设置为 false，届时会再次核对权限和场景内容。
+4. started 缺回执会标成 unknown，禁止自动重放。检查场景、磁盘和资源后另建仅包含剩余工作的批次。已完成但没有保留的原始输出需要重新读取并替换相应引用。
+5. `scene.restore` 接受 checkpointId、全新的 db://assets/...scene 地址 url 和 dryRun，默认预演。执行后不会切换场景。先核对 references 和 backups，再按需单独使用 prefab.restore 或 asset.restore。不能直接拿结构快照恢复。
+6. `workflow.cleanup` 可按 taskId 或 retentionDays 选择要清理的记录，保留期默认 30 天，每次调用可指定 1 至 3650 天。默认只预演，不做后台清理。活跃任务、unknown 和损坏的记录会跳过。场景和资源备份不会随任务删除。
+
+任务记录在项目 local/cocos-mcp/tasks 下。只保留部分操作参数和结果，通用脚本、消息、截图等不进入任务日志。场景检查点在 local/cocos-mcp/scene-checkpoints 下，含完整序列化内容，可能包含项目私有数据。每条本地记录最多 32 MiB。项目路径或 UUID 变化、记录损坏、版本不兼容时停止恢复。大场景与大型依赖的摘要计算会增加持久任务耗时。
+
+## alpha.5 验收与迁移
+
+在上例的 `check` 后加入以下步骤，只在回读名称相等时保存。标量可为字符串、数字、布尔值或 null。缺字段会报引用路径错误。字符串和数字之间不会自动转换。`gte` 和 `lte` 仅接受数字，包含边界。
+
+```json
+[
+  {"id":"verify","op":"workflow.assert","params":{"actual":{"$ref":"check#/name/value"},"operator":"equals","expected":"PlayerReady"}},
+  {"id":"save","op":"scene.save"}
+]
+```
+
+批次内 `ui.compare` 和 `ui.adaptationTest` 返回 `passed=false` 时，即使隐藏输出也会停止，返回 `isError` 和 `ASSERTION_FAILED`。原有仅采集差异的批次可在对应步骤与 `op` 同级加 `"onCheckFailure":"report"`，调用方仍需检查 `failedChecks`。其他操作和执行异常不能忽略。单独用 `cocos_observe` 调用 `ui.compare` 仍返回诊断数据。构建状态为 waiting 或 processing 时继续轮询。
+
+## 超时及续执行
+
+拿到错误里的 `requestId` 后，用 `cocos_observe` 调用 `operation.status`，再按同一 ID 查询。
+
+```json
+{"op":"operation.result","params":{"requestId":"原请求的 ID"},"detail":"full"}
+```
+
+- `state` 表示结果可用性。pending 时稍后查询，completed 可读取，truncated 仅保留部分步骤，unavailable 时检查 reason 和实际工程。操作成败看 `operationState`，警告见状态查询的 `outcome`。
+- 缓存只取指定操作的 UUID、资源 URL、runId、失败步骤、检查数量和 resumeId 等信息。脚本内容、通用消息结果和截图不进入结果缓存。每条最多 64 KiB，共 4 MiB，最多保留 5 分钟，操作历史最多 200 条。编辑器或扩展重启会清空。
+- 在历史内重复提交相同 ID 会被拒绝。再次调用 MCP 工具通常会产生新 ID。旧客户端若未提供 ID，先核对场景、资源和调用日志。客户端和扩展应一起升级，旧扩展不识别新字段及新操作。
+- 有 `resumeId` 时先核实失败步骤有无部分写入，再用 `workflow.resume` 传入 `resumeId`、`failedId` 和可选替换参数 `params`。默认预演，确认后指定 `dryRun:false`。断点最多 8 个，单份 2 MiB，5 分钟内限同一场景。失败后检查新的断点。
+
+## 面板权限
+
+暂停编辑会阻止写操作。开启所见即所得时，使用节点、UI 和预制体专用操作。普通资源按源路径和目标路径检查，原始场景和预制体写入受限。快速面板的业务脚本开关允许写入脚本资源及使用 `script.fix`，默认关闭。脚本可在工程内执行，路径检查无法判定代码用途。`editor.request` 和 `editor.script` 需要关闭所见即所得且启用高级接口。关闭所见即所得后沿用原有资源写入权限。演示生成脚本依赖高级接口和原始场景写入，只在可丢弃工程运行。
 
 结果默认 summary；`output=full` 获取原始结果；`fields` 只返回指定 JSON Pointer；`output=none` 不返回数据。错误投影会返回 outputWarning 和摘要，仍明确说明操作已完成，避免误重放。
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.0-beta.1
+
+- Added opt-in persistent tasks, project history, cancellation and cleanup. Interrupted writes without receipts require review.
+- Added scene checkpoints, dependency comparison and recovery to a new scene. Shared resources remain unchanged.
+- See [usage](docs/COMPACT-TOOLS.md) and [validation](docs/versions/v1.4.0-beta.1.md).
+
+## 1.4.0-alpha.5
+
+- Stop batches on failed visual checks by default. Use step-level `onCheckFailure: "report"` to continue with warnings.
+- Added strict scalar assertions, hierarchy readback for duplication and reparenting, and bounded request result recovery.
+- Recheck target permissions on resume and allow business script writes separately in scene-first mode.
+- See [migration notes](docs/COMPACT-TOOLS.md) and [acceptance evidence](docs/versions/v1.4.0-alpha.5.md).
+
 ## 1.4.0-alpha.1 — 2026-12-14
 
 - Fixed layout removal previews, missing component cleanup, panel routing, removal readback and immediate queries inside batches.

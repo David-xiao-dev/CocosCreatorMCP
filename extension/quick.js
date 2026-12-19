@@ -12,6 +12,7 @@ exports.template = `<section id="quick">
 <div class="actions"><button id="copy" disabled>复制 HTTP 地址</button><button id="json" disabled>复制 STDIO 配置</button></div>
 <p id="note" role="status"></p>
 <label title="优先保存可编辑节点，限制 MCP 直接写入代码资产及执行通用脚本"><input id="sceneFirst" type="checkbox" checked> 直接编辑场景（所见即所得）</label>
+<label title="脚本会在项目中执行。通用消息和编辑器脚本仍受限。"><input id="business" type="checkbox"> 所见即所得模式下允许业务脚本写入</label>
 <details><summary>连接设置</summary>
 <label><input id="auto" type="checkbox"> 随项目启动 HTTP 服务</label>
 <div class="line"><span>端口</span><input type="number" min="1024" max="65535" id="number"><button id="restart">应用并重启</button><button id="stop">停止</button></div>
@@ -56,6 +57,8 @@ exports.ready=function(){
    data=d;
    $('auto').checked=h.auto;
    $('sceneFirst').checked=d.sceneFirst!==false;
+   $('business').checked=d.allowBusinessScripts===true;
+   $('business').disabled=!d.sceneFirst;
    $('version').textContent=d.version;
    $('state').textContent=h.running?'HTTP 服务运行中':h.error?'HTTP 启动失败':'HTTP 已停止';
    $('state').classList.toggle('live',h.running);
@@ -65,7 +68,7 @@ exports.ready=function(){
    $('last').textContent='Creator '+d.editorVersion+(d.paused?' · 编辑已暂停':'')+(h.activity?' · 最近请求 '+new Date(h.activity).toLocaleTimeString():'');
    $('stop').disabled=$('copy').disabled=!h.running;
    $('json').disabled=!d.config;
-   $('log').textContent=d.recent.map(r=>new Date(r.queuedAt).toLocaleTimeString()+'  '+r.action+'  '+r.state).join('\n')||'暂无操作';
+   $('log').textContent=d.recent.map(r=>new Date(r.queuedAt).toLocaleTimeString()+'  '+r.action+'  '+(r.outcome || r.state)).join('\n')||'暂无操作';
    if(h.error)note(h.error);
  }
  async function run(fn){
@@ -78,7 +81,11 @@ exports.ready=function(){
    const sceneFirst=$('sceneFirst').checked;
    await Editor.Message.request('cocos-creator-mcp','set-settings',{sceneFirst});
    draw(await request('status'));
-   note(sceneFirst?'已启用场景编辑，限制 MCP 写入代码资产及执行通用脚本。':'已关闭所见即所得限制。');
+   note(sceneFirst?'已启用场景编辑，限制通用脚本和消息。':'已关闭所见即所得限制。');
+ });
+ $('business').onchange=()=>run(async()=>{
+   await Editor.Message.request('cocos-creator-mcp','set-settings',{allowBusinessScripts:$('business').checked});
+   draw(await request('status'));
  });
  $('copy').onclick=()=>copy(data?.http.url);
  $('json').onclick=()=>copy(JSON.stringify(data.config,null,2));

@@ -33,6 +33,9 @@ const pass = message => { checks.push(message); console.log(`PASS ${message}`); 
 try {
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'src/server.mjs'), '--project', project], stderr: 'pipe' }));
   const status = await tool('cocos_status', {});
+  if (status.controls?.paused || status.controls?.sceneFirst !== false || !status.controls?.allowScripts) {
+    throw new Error('Demo setup requires an isolated project, editing enabled, sceneFirst=false and allowScripts=true for native messages and raw scene creation. No edits made.');
+  }
   if (path.relative(project, status.project) !== '' || status.editorVersion !== '3.8.8') throw new Error('Expected the requested Creator 3.8.8 project.');
   const original = await observe('scene.tree'); results.original = original.uuid;
   const existingScene = await request('asset-db', 'query-asset-info', sceneUrl);
@@ -45,6 +48,14 @@ try {
   const existing = await request('asset-db', 'query-asset-info', scriptUrl);
   if (existing && !resume && !process.argv.includes('--update-script')) throw new Error(`${scriptUrl} exists. Refusing overwrite; use --update-script only if this is the demo's own script.`);
   results.script = existing && resume && !process.argv.includes('--update-script') ? existing : await run('asset.write', { url: scriptUrl, content: script, mode: existing ? 'save' : 'create' });
+  // The first import can reload the scene while ui.build is creating components.
+  const deadline = Date.now() + 25000;
+  while (true) {
+    const state = await observe('script.status', { className:'McpInteractiveDemo', asset:scriptUrl }).catch(() => null);
+    if (state?.registered && ['onPlay','onSettings','onInventory','onBack'].every(method => state.methods.includes(method))) break;
+    if (Date.now() >= deadline) throw new Error('McpInteractiveDemo failed to register. Check editor.logs before continuing.');
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
   if (!resume) {
     await run('asset.write', { url: sceneUrl, content: emptyScene(await fs.readFile(source.file, 'utf8'), 'MCP_InteractiveDemo'), mode: 'create' });
     createdScene = true;

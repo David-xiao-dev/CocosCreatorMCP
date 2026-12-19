@@ -237,7 +237,8 @@ exports.ready = function () {
     for (const op of data.history) {
       const item = row('article', 'history-row');
       const heading = row('div', 'history-heading');
-      heading.append(row('code', '', op.action), row('span', `badge ${op.state}`, op.state));
+      const state=op.outcome || op.state;
+      heading.append(row('code', '', op.action), row('span', `badge ${state}`, state));
       item.append(heading, row('small', 'muted', `${op.requestId} · ${new Date(op.startedAt || op.queuedAt).toLocaleTimeString()}`));
       if (op.error) item.append(row('p', 'error', op.error));
       list.append(item);

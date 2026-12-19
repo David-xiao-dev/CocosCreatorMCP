@@ -17,25 +17,66 @@ const { createUILayout } = require('./ui-layout.cjs');
 const runtimeBrowser = require('./runtime-browser.cjs');
 const { connection } = require('./connection.cjs');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-let bridge, httpService;
+let bridge, httpService, tasks, recovery;
 const previewWindows = new Map();
 const previewTools = require('./preview-tools.cjs').createPreviewTools({ windows:previewWindows, dispatch, runtime:dispatch });
 const previewLogs = new Map();
 const previewOrigins = new Map();
-let settings = { paused: false, allowScripts: true, sceneFirst: true };
+let settings = { paused: false, allowScripts: true, sceneFirst: true, allowBusinessScripts: false };
 const settingsFile = () => path.join(Editor.Project.path, 'local', 'cocos-mcp', 'settings.json');
-function check(action, params = {}) {
+function checkTarget(value) {
+  if (typeof value !== 'string') return;
+  const target = value.replace(/[. ]+$/, '');
+  if (/\.(scene|prefab)$/i.test(target)) throw new Error('所见即所得已启用。请使用场景和预制体专用操作。');
+  if (!settings.allowBusinessScripts && /\.[cm]?[jt]sx?$/i.test(target)) {
+    throw new Error('所见即所得已启用。请在 MCP 面板单独允许业务脚本写入。');
+  }
+}
+async function checkImport(source) {
+  const root = await fs.promises.realpath(source);
+  checkTarget(root);
+  if (!(await fs.promises.stat(root)).isDirectory()) return;
+  const pending = [root];
+  while (pending.length) {
+    const dir = pending.pop();
+    for (const entry of await fs.promises.readdir(dir, { withFileTypes:true })) {
+      if (entry.isSymbolicLink()) throw new Error('所见即所得模式下无法确认目录内符号链接的导入目标。');
+      if (entry.isDirectory()) pending.push(path.join(dir, entry.name));
+      else checkTarget(entry.name);
+    }
+  }
+}
+async function check(action, params = {}, preflight = false) {
   if (action === 'workflow.execute') return;
   const op = catalog.find(item => item.action === action);
-  if (settings.paused && !op?.readOnly) throw new Error('Editor writes are paused in the Cocos MCP control panel.');
+  if (settings.paused && !op?.readOnly && action !== 'workflow.cancel') throw new Error('Editor writes are paused in the Cocos MCP control panel.');
   if (!settings.allowScripts && ['editor.script', 'editor.request'].includes(action)) throw new Error('Advanced script/message access is disabled in the Cocos MCP control panel.');
+  if (preflight && action === 'workflow.resume' && typeof params.resumeId === 'string') {
+    const { steps, prior } = readCheckpoint(params);
+    const results = new Map(prior);
+    for (const step of steps.slice(prior.length)) await check(step.op, workflow.resolve(step.params || {}, results, true));
+  }
   if (settings.sceneFirst) {
-    const codeAsset = /\.(?:[cm]?[jt]sx?|scene|prefab)\s*$/i;
-    const raw = ['editor.script','editor.request','script.fix'].includes(action);
-    const write = ['asset.write','asset.import','asset.copy','asset.move'].includes(action);
-    if (raw || (write && Object.values(params).some(v => typeof v === 'string' && codeAsset.test(v)))) {
-      throw new Error('所见即所得已启用。请用场景节点、UI 组件或预制体编辑页面，并保存场景。此模式限制通用脚本、消息和代码资产写入。');
+    if (['editor.script','editor.request'].includes(action)) {
+      throw new Error('所见即所得已启用。请使用专用操作，通用脚本和消息已限制。');
     }
+    if (action === 'script.fix' && !settings.allowBusinessScripts) throw new Error('所见即所得已启用。请单独允许业务脚本写入。');
+    if (action === 'asset.write') checkTarget(params.url);
+    if (action === 'asset.import') {
+      checkTarget(params.url);
+      checkTarget(params.source);
+      if (typeof params.source === 'string' && path.isAbsolute(params.source)) await checkImport(params.source);
+    }
+    const moves = action === 'asset.migrate' ? params.moves :
+      ['asset.copy','asset.move','asset.quarantine'].includes(action) ? [params] : [];
+    if (Array.isArray(moves)) for (const move of moves) {
+      checkTarget(move.url);
+      if (typeof move.asset !== 'string') continue;
+      const url = move.asset.startsWith('db://') ? move.asset : (await request('asset-db','query-asset-info',move.asset))?.url;
+      if (!url) throw new Error('Cannot verify source asset URL.');
+      checkTarget(url);
+    }
+    for (const target of resources.writeTargets(action, params)) checkTarget(target);
   }
 }
 const features = createFeatures({ request: (...args) => request(...args), dispatch: (...args) => dispatch(...args) });
@@ -52,16 +93,25 @@ const request = (pkg, message, ...args) => Editor.Message.request(pkg, message, 
 const studio = createStudio({ request, dispatch, project: () => Editor.Project.path });
 const projectTools = require('./project-tools.cjs').createProjectTools({request,dispatch,project:()=>Editor.Project.path});
 const checkpoints = new Map();
+function readCheckpoint(p) {
+  const entry = checkpoints.get(p.resumeId);
+  if (!entry || Date.now() > entry.expires) throw new Error('Expired or unknown checkpoint.');
+  const data = JSON.parse(entry.data);
+  const failed = data.steps[data.prior.length];
+  if (typeof p.failedId === 'string' && failed.id !== p.failedId) throw new Error('Failed step ID mismatch.');
+  if (p.params) failed.params = p.params;
+  return data;
+}
 const callLog = require('./call-log.cjs').createLog();
-async function batch(p, prior = new Map()) {
+async function batch(p, options = {}) {
   return workflow.execute(p.steps, {
-    catalog, dispatch, check, dryRun: !!p.dryRun, prior, record: callLog.record,
+    catalog, dispatch, check, dryRun: !!p.dryRun, ...options, record: callLog.record,
     progress: progress => bridge?.event('workflow.step', progress),
-    async checkpoint(steps, results) {
+    async checkpoint(steps, results, priorChecks) {
       if (steps.some(s => s.op === 'workflow.resume')) return;
       const scene = (await request('scene','query-node-tree'))?.uuid;
       if (!scene) return;
-      const data = JSON.stringify({ steps, prior: [...results], scene });
+      const data = JSON.stringify({ steps, prior: [...results], scene, priorChecks });
       if (Buffer.byteLength(data) > 2 * 1024 * 1024) return;
       if (checkpoints.size >= 8) checkpoints.delete(checkpoints.keys().next().value);
       const id = require('crypto').randomUUID();
@@ -145,11 +195,16 @@ async function openPreviewUrl(url, p) {
   return { windowId: win.id, url: url.href, loaded: true, runtimeVerified: false, note: 'Page loaded, not proof the game is ready. Observe screenshot and runtime evidence, then use editor.input.' };
 }
 
-async function dispatch(action, p) {
-  check(action, p);
+async function dispatch(action, p, capture) {
+  await check(action, p);
   const operation = catalog.find(op => op.action === action);
   if (operation) { p = workflow.defaults(operation.inputSchema, p || {}); workflow.validate(operation.inputSchema, p); }
-  if (['status', 'operation.status', 'events'].includes(action)) return bridge.query(action, p);
+  if (['status', 'operation.status', 'operation.result', 'events'].includes(action)) return bridge.query(action, p);
+  if (action === 'workflow.history') return tasks.history(p);
+  if (action === 'workflow.cancel') return tasks.cancel(p.taskId);
+  if (action === 'workflow.cleanup') return tasks.cleanup(p);
+  if (action === 'scene.checkpoint') return recovery.checkpoint(p);
+  if (action === 'scene.restore') return recovery.restore(p);
   if (projectTools.actions.has(action)) return projectTools.run(action,p);
   if (previewTools.actions.has(action)) return previewTools.run(action,p);
   if (['runtime.inspect','runtime.tree','runtime.performance','animation.control','animation.graph','spine.control','ui.hitTest'].includes(action)) {
@@ -165,20 +220,24 @@ async function dispatch(action, p) {
   if (['asset.info', 'asset.graph', 'asset.import', 'asset.copy', 'asset.move', 'asset.reimport', 'asset.replace.plan', 'asset.replace.apply', 'asset.restore'].includes(action)) return resources.dispatch(action, p);
   if (action.startsWith('prefab.')) return prefabs.dispatch(action, p);
   if (['node.resolve', 'component.properties', 'component.patch', 'script.status', 'script.attach', 'button.events'].includes(action)) return development.dispatch(action, p);
-  if (action === 'workflow.execute') return batch(p);
+  if (action === 'workflow.assert') return workflow.assertScalar(p);
+  if (action === 'workflow.execute') {
+    if (p.persistent && p.dryRun && p.steps?.some(s=>['workflow.resume','workflow.cancel','workflow.cleanup'].includes(s.op))) {
+      throw new Error('Task control operations require a non-persistent batch.');
+    }
+    return p.persistent && !p.dryRun ? tasks.runQueued(p,capture) : batch(p, { capture });
+  }
   if (action === 'workflow.resume') {
-    const entry = checkpoints.get(p.resumeId);
-    if (!entry || Date.now() > entry.expires) throw new Error('Expired or unknown checkpoint.');
-    const { steps, prior, scene } = JSON.parse(entry.data);
+    if (p.taskId) {
+      if (p.resumeId) throw new Error('Supply only one recovery ID.');
+      return tasks.resume(p,capture);
+    }
+    if (!p.failedId || !p.resumeId || p.inputs) throw new Error('Supply resumeId and failedId.');
+    const { steps, prior, scene, priorChecks } = readCheckpoint(p);
     if ((await request('scene','query-node-tree'))?.uuid !== scene) throw new Error('Scene changed since checkpoint.');
-    const failed = steps[prior.length];
-    if (failed.id !== p.failedId) throw new Error('Failed step ID mismatch.');
-    if (p.params) failed.params = p.params;
-    workflow.preflight(steps,catalog);
-    for (const step of steps.slice(prior.length)) check(step.op);
-    if (!p.dryRun) checkpoints.delete(p.resumeId);
-    const result = await batch({ steps, dryRun: p.dryRun }, new Map(prior));
-    if (!result.ok) throw new Error(JSON.stringify({ failed: result.failed, resumeId: result.resumeId }));
+    const result = await batch({ steps, dryRun: p.dryRun }, {
+      prior: new Map(prior), priorChecks, capture, ready: () => checkpoints.delete(p.resumeId)
+    });
     return { ...result, skippedCompleted: prior.length };
   }
   if (studio.actions.has(action)) return studio.run(action, p);
@@ -293,8 +352,33 @@ async function dispatch(action, p) {
       if (result === false || !after?.uuid || after.uuid !== tree.uuid || indexTree(after).some(n => p.uuids.includes(n.uuid))) throw new Error('Node deletion rejected or unverified. Inspect the hierarchy.');
       return { removed: p.uuids, verified: true };
     }
-    case 'node.duplicate': return request('scene', 'duplicate-node', p.uuids);
-    case 'node.reparent': return request('scene', 'set-parent', { parent: p.parent, uuids: p.uuids, keepWorldTransform: p.keepWorldTransform });
+    case 'node.duplicate':
+    case 'node.reparent': {
+      const { indexTree } = require('./development-model.cjs');
+      const tree = await request('scene', 'query-node-tree');
+      const before = new Map(indexTree(tree).map(n => [n.uuid, n.parent]));
+      const duplicate = action === 'node.duplicate';
+      const ids = new Set(p.uuids);
+      if (ids.size !== p.uuids.length || ids.has(tree.uuid) || p.uuids.some(id => !before.has(id))) {
+        throw new Error('Expected distinct project node UUIDs.');
+      }
+      if (!duplicate) {
+        if (!before.has(p.parent)) throw new Error('Parent not found.');
+        for (let id = p.parent; id && id !== tree.uuid; id = before.get(id)) {
+          if (ids.has(id)) throw new Error('Invalid parent cycle.');
+        }
+      }
+      const result = duplicate ? await request('scene', 'duplicate-node', p.uuids)
+        : await request('scene', 'set-parent', { parent: p.parent, uuids: p.uuids, keepWorldTransform: p.keepWorldTransform });
+      const after = await request('scene', 'query-node-tree');
+      const nodes = new Map(indexTree(after).map(n => [n.uuid, n.parent]));
+      const verified = after.uuid === tree.uuid && Array.isArray(result) && result.length === ids.size &&
+        new Set(result).size === ids.size && result.every((id, i) => nodes.has(id) && (duplicate
+          ? !before.has(id) && nodes.has(p.uuids[i]) && nodes.get(id) === before.get(p.uuids[i])
+          : ids.has(id) && nodes.get(id) === p.parent));
+      if (!verified) throw new Error('Hierarchy change rejected or unverified. Inspect the tree before retrying.');
+      return result;
+    }
     case 'property.set': {
       let targetUuid = p.uuid;
       let targetPath = p.path;
@@ -426,9 +510,12 @@ async function dispatch(action, p) {
 exports.load = async function () {
   try {
     const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
-    settings = { paused: saved.paused === true, allowScripts: saved.allowScripts !== false, sceneFirst: saved.sceneFirst !== false };
+    settings = { paused: saved.paused === true, allowScripts: saved.allowScripts !== false, sceneFirst: saved.sceneFirst !== false, allowBusinessScripts: saved.allowBusinessScripts === true };
   } catch (error) { if (error.code !== 'ENOENT') console.warn('[Cocos MCP] Ignoring invalid settings:', error.message); }
-  bridge = await startBridge({ project: Editor.Project.path, version: Editor.App.version, dispatch, record: callLog.record, controls: () => ({ ...settings }) });
+  const project = () => Editor.Project.path;
+  recovery = require('./scene-recovery.cjs').createRecovery({ project, request });
+  tasks = require('./tasks.cjs').createTasks({ project, catalog, batch, check, recovery });
+  bridge = await startBridge({ project: project(), version: Editor.App.version, dispatch, enqueue:tasks.enqueue, record: callLog.record, controls: () => ({ ...settings }) });
   httpService = require('./service.cjs').service(Editor.Project.path, connection({ directory: __dirname, project: Editor.Project.path }));
   await httpService.load();
   console.log('[Cocos MCP] Local bridge ready for project:', Editor.Project.path);
@@ -500,7 +587,7 @@ exports.methods = {
     }
     if (action !== 'status') await httpService.control(action, value);
     const { project, editorVersion, history } = bridge.dashboard();
-    return { project, editorVersion, editorPid:process.pid, stdioPids:bridge.stdioPids(), paused:settings.paused, sceneFirst:settings.sceneFirst, http:httpService.status(), config:setup.config, toml:setup.toml, version:require('./package.json').version,
+    return { project, editorVersion, editorPid:process.pid, stdioPids:bridge.stdioPids(), ...settings, http:httpService.status(), config:setup.config, toml:setup.toml, version:require('./package.json').version,
       recent:history.slice(0,8).map(({queuedAt,action,state})=>({queuedAt,action,state})) };
   },
   dashboard() {
@@ -526,7 +613,7 @@ exports.methods = {
     return { selected: uuid, focused: true };
   },
   setSettings(next) {
-    if (!next || Object.keys(next).some(key => !['paused', 'allowScripts','sceneFirst'].includes(key)) || Object.values(next).some(value => typeof value !== 'boolean')) throw new Error('Invalid settings.');
+    if (!next || Object.keys(next).some(key => !Object.hasOwn(settings, key)) || Object.values(next).some(value => typeof value !== 'boolean')) throw new Error('Invalid settings.');
     settings = { ...settings, ...next };
     fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
     fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));

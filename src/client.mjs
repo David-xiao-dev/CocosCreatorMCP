@@ -9,8 +9,7 @@ export class BridgeClient {
     this.timeout = timeout;
   }
 
-  async call(action, params = {}, { timeout = this.timeout, heartbeat = false } = {}) {
-    const requestId = randomUUID();
+  async call(action, params = {}, { timeout = this.timeout, heartbeat = false, requestId = randomUUID() } = {}) {
     let descriptor;
     try {
       descriptor = JSON.parse(await fs.readFile(path.join(this.project, 'temp', 'cocos-mcp', 'connection.json'), 'utf8'));
@@ -23,21 +22,22 @@ export class BridgeClient {
     }
     const actualProject = await fs.realpath(this.project);
     if (path.relative(actualProject, descriptor.project) !== '') throw new Error('Bridge project mismatch.');
-    let response;
+    let response, body;
     try {
       response = await fetch(url, {
         method: 'POST', redirect: 'error',
         headers: { Authorization: `Bearer ${descriptor.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ requestId, action, params, ...(heartbeat ? { stdioPid: process.pid } : {}) }), signal: AbortSignal.timeout(timeout),
       });
+      body = await response.json();
+      if (response.ok && body?.requestId !== requestId) throw new Error('Mismatched response ID');
     } catch (error) {
-      const failure = new Error(`Bridge request did not return (${error.message}). Execution may still be queued or running. Inspect editor_operation_status with requestId=${requestId}; do not blindly retry a write.`);
+      const failure = new Error(`Bridge request did not return (${error.message}). Execution may still be queued or running. Inspect operation.status and operation.result with requestId=${requestId}; do not blindly retry a write.`);
       failure.requestId = requestId;
       throw failure;
     }
-    const body = await response.json();
-    if (!response.ok || !body.ok) {
-      const failure = new Error(body.error || `Bridge HTTP ${response.status}`);
+    if (!response.ok || !body?.ok) {
+      const failure = new Error(body?.error || `Bridge HTTP ${response.status}`);
       failure.requestId = requestId;
       throw failure;
     }

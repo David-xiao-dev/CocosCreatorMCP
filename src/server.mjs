@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { BridgeClient } from './client.mjs';
 import { operations } from './operations.mjs';
 import { catalog } from '../scripts/generate-catalog.mjs';
-const { preflight, pointer, compact } = createRequire(import.meta.url)('../extension/workflow.cjs');
+const { preflight, pointer, compact, outcome } = createRequire(import.meta.url)('../extension/workflow.cjs');
 const { version } = createRequire(import.meta.url)('../package.json');
 const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
 const client = new BridgeClient(arg('--project') || process.env.COCOS_PROJECT_PATH);
@@ -34,7 +34,8 @@ function image(output) {
 if (profile === 'legacy') {
   for (const op of operations.values()) register(op.name, op.description, op.schema, op.readOnly ? read : write, async args => {
     const output = await client.call(op.action, op.convert(args));
-    return op.action === 'editor.screenshot' ? image(output) : result(output);
+    return op.action === 'editor.screenshot' ? image(output) :
+      { ...result(output), ...(outcome(op.action, output.result) === 'failed' ? { isError:true } : {}) };
   });
 } else {
   register('cocos_status', 'Check the configured project, bridge and Creator version. Also reports enabled controls and recent operation counts.', z.object({}).strict(), read, async () => result(await client.call('status')));
@@ -54,11 +55,11 @@ if (profile === 'legacy') {
     const matches = catalog.filter(op => (!p.domain || op.domain === p.domain) && (!p.query || `${op.action} ${op.description}`.toLowerCase().includes(p.query.toLowerCase())));
     return result({ total: matches.length, offset: p.offset, domains: [...new Set(catalog.map(op => op.domain))], operations: matches.slice(p.offset, p.offset + p.limit).map(op => ({ op: op.action, readOnly: op.readOnly, description: op.description.split('. ')[0] })), next: p.offset + p.limit < matches.length ? p.offset + p.limit : null });
   });
-  const step = z.object({ id: z.string().regex(/^[A-Za-z][\w-]{0,39}$/), op: z.string().min(1), params: z.record(z.string(), z.unknown()).default({}), fields: z.array(z.string()).max(30).optional(), output: z.enum(['summary', 'full', 'none']).default('summary') }).strict();
-  register('cocos_execute', 'Execute 1–100 sequential operations in one call. Result refs: {$ref:"create#"} or {$ref:"inspect#/uuid/value"}. Prechecks constants and backward refs before any edit. Stops at failure; earlier steps remain applied. Summary output by default; fields are JSON pointers into the full result. dryRun validates the plan without editing.', z.object({ steps: z.array(step).min(1).max(100), dryRun: z.boolean().default(false) }).strict(), write, async p => {
+  const step = z.object({ id: z.string().regex(/^[A-Za-z][\w-]{0,39}$/), op: z.string().min(1), params: z.record(z.string(), z.unknown()).default({}), fields: z.array(z.string()).max(30).optional(), output: z.enum(['summary', 'full', 'none']).default('summary'), onCheckFailure: z.enum(['stop','report']).optional() }).strict();
+  register('cocos_execute', 'Execute 1–100 steps. Result refs: {$ref:"create#"} or {$ref:"inspect#/uuid/value"}. Failure stops later edits, earlier edits remain. Only ui.compare and ui.adaptationTest accept onCheckFailure=report. dryRun validates without editing. Set persistent=true to journal a task. Discover it via workflow.history. Cancel via workflow.cancel alone. Check operation.result before retrying.', z.object({ steps: z.array(step).min(1).max(100), dryRun: z.boolean().default(false), persistent:z.boolean().optional() }).strict(), write, async p => {
     preflight(p.steps, catalog);
     const output = await client.call('workflow.execute', p);
-    return { ...(output.result?.ok === false ? { isError: true } : {}), ...result(output) };
+    return { ...(outcome('workflow.execute', output.result) === 'failed' ? { isError: true } : {}), ...result(output) };
   });
   register('cocos_observe', 'Run a read-only catalog operation. params follow its discovered schema. Summary by default; use fields (JSON pointers) or detail=full for precise dumps. editor.screenshot returns image content. Mutating operations are rejected.', z.object({
     op: z.string().min(1), params: z.record(z.string(), z.unknown()).default({}), fields: z.array(z.string()).max(30).optional(), detail: z.enum(['summary', 'full']).default('summary'),

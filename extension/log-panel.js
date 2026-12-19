@@ -23,6 +23,7 @@ time{color:#aaa;font:12px Consolas,monospace}
 article span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 strong{font-weight:normal;color:#81d6af;white-space:nowrap}
 .failed strong,.failed span{color:#ff9289}
+.warning strong,.warning span{color:#efbe6f}
 #rows:empty:after{content:"暂无匹配记录";display:block;text-align:center;color:#aaa;padding:16px}
 `;
 exports.ready = function () {
@@ -39,6 +40,7 @@ exports.ready = function () {
       [message.textContent,result.textContent]=row.text.split('　');
       message.title=message.textContent;
       if(row.failed) item.className='failed';
+      else if(row.warning) item.className='warning';
       item.append(time,message,result);
       fragment.append(item);
     }

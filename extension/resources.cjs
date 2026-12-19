@@ -53,7 +53,14 @@ function createResources(context) {
     return { root: start.uuid, direction: p.direction, depth: p.depth, nodes: [...nodes.values()], edges, nodeCount: nodes.size, edgeCount: edges.length, missing: [...nodes.values()].filter(n => n.missing).map(n => n.uuid), truncated, depthLimited, changedDuringRead: epoch !== generation, generation, queries, cachedQueries,
       scope: 'Native AssetDB imported dependencies/users within requested depth and budget. Runtime string paths/dynamic loading are not a complete project reference index.' };
   }
-  return { invalidate, async dispatch(action, p) {
+  function writeTargets(action, p) {
+    if (action === 'asset.restore' && typeof p.backupId === 'string') {
+      return store.backupManifest(p.backupId).manifest.entries.map(entry => entry.url);
+    }
+    if (action === 'asset.replace.apply') return plans.get(p.planId)?.entries.map(e => e.asset.url) || [];
+    return [];
+  }
+  return { invalidate, writeTargets, async dispatch(action, p) {
     if (action === 'asset.info') {
       const asset = await info(p.asset), [dependencies, users] = await Promise.all([links(asset.uuid, 'dependencies', 'all'), links(asset.uuid, 'users', 'all')]);
       const file = asset.file && fs.existsSync(asset.file) && !asset.isDirectory ? await source(asset) : null;

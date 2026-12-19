@@ -4,6 +4,20 @@ import {createLog} from '../extension/call-log.cjs';
 import {execute} from '../extension/workflow.cjs';
 import {catalog} from '../scripts/generate-catalog.mjs';
 
+test('logs distinguish report, stop, pending builds, and ordinary false values',()=>{
+  const log=createLog();
+  log.record('node.inspect',{},false);
+  log.record('editor.script',{},{ok:false,passed:false});
+  log.record('build.status',{},{state:'processing'});
+  log.record('ui.compare',{},{passed:false});
+  log.record('ui.compare',{},{passed:false},Object.assign(Error(),{code:'ASSERTION_FAILED'}));
+  const {rows}=log.read();
+  assert.deepEqual(rows.map(row=>row.failed),[false,false,false,false,true]);
+  assert.match(rows[2].text,/未完成/);
+  assert.equal(rows[3].warning,true);
+  assert.match(rows[4].text,/验收未通过/);
+});
+
 test('log bounds rows, hides code, input, errors and script results',()=>{
   const log=createLog();
   log.record('editor.script',{code:'secret'},'secret');

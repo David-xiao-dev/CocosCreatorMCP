@@ -62,11 +62,15 @@ function createStore({ request, project }) {
     fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx' });
     return { backupId, backupPath: dir };
   }
-  async function restore(backupId, dryRun) {
+  function backupManifest(backupId) {
     if (!/^[a-f0-9-]{36}$/.test(backupId)) throw new Error('Invalid backup id.');
     const dir = path.join(project(), 'local', 'cocos-mcp', 'resource-backups', backupId);
     const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
     if (manifest.backupId !== backupId || !Array.isArray(manifest.entries) || manifest.entries.length > 100) throw new Error('Invalid backup manifest.');
+    return { dir, manifest };
+  }
+  async function restore(backupId, dryRun) {
+    const { dir, manifest } = backupManifest(backupId);
     const entries = [];
     for (let i = 0; i < manifest.entries.length; i++) {
       const entry = manifest.entries[i];
@@ -93,6 +97,6 @@ function createStore({ request, project }) {
     return { ...recovery, restoredFrom: backupId, restored: completed, note: 'Source content restored through AssetDB; meta is preserved, not overwritten. Reopen affected scenes to verify.' };
   }
   async function clean() { if (await request('scene', 'query-dirty')) throw new Error('Save current scene/prefab explicitly before resource changes.'); }
-  return { db, info, source, expect, backup, restore, clean };
+  return { db, info, source, expect, backup, backupManifest, restore, clean };
 }
 module.exports = { createStore, assetUrl, contained, sha };

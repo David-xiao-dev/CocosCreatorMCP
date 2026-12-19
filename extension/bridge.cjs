@@ -3,10 +3,12 @@ const http = require('http');
 const { timingSafeEqual, randomBytes } = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { outcome } = require('./workflow.cjs');
+const { createResults, collect } = require('./operation-results.cjs');
 
 const MAX_BODY = 2 * 1024 * 1024;
 const MAX_RESPONSE = 24 * 1024 * 1024;
-const IMMEDIATE = new Set(['status', 'operation.status', 'events']);
+const IMMEDIATE = new Set(['status', 'operation.status', 'operation.result', 'events', 'workflow.history', 'workflow.cancel']);
 
 async function stillListening(previous) {
   if (!Number.isSafeInteger(previous?.pid) || previous.pid <= 0) return false;
@@ -27,7 +29,7 @@ function jsonValue(value) {
   return value === undefined ? null : JSON.parse(JSON.stringify(value));
 }
 
-async function startBridge({ project, version, dispatch, controls = () => ({}), record = () => {} }) {
+async function startBridge({ project, version, dispatch, controls = () => ({}), record = () => {}, enqueue }) {
   project = fs.realpathSync(project);
   const token = randomBytes(32).toString('hex');
   const descriptor = path.join(project, 'temp', 'cocos-mcp', 'connection.json');
@@ -37,6 +39,7 @@ async function startBridge({ project, version, dispatch, controls = () => ({}), 
     } catch (error) { if (error.code !== 'ENOENT') console.warn('[Cocos MCP] Connection descriptor cleanup:', error.message); }
   }
   const operations = new Map();
+  const results = createResults();
   const clients = new Map();
   function stdioPids() {
     for (const [pid, seen] of clients) if (Date.now()-seen > 6500) clients.delete(pid);
@@ -51,22 +54,24 @@ async function startBridge({ project, version, dispatch, controls = () => ({}), 
     if (events.length > 500) events.shift();
   };
   const getStatus = () => ({ protocol: 1, project, editorVersion: version, pid: process.pid, operations: operations.size, controls: controls() });
-  const perform = async (action, params) => {
+  const perform = async (action, params, capture) => {
     if (action === 'status') return getStatus();
     if (action === 'events') {
       const after = params.after ?? 0;
       return { events: events.filter(e => e.sequence > after), latest: sequence, oldest: events[0]?.sequence ?? sequence };
     }
+    if (action === 'operation.result') return results.query(operations.get(params.requestId));
     if (action === 'operation.status') {
+      results.sweep();
       const operation = operations.get(params.requestId);
       if (!operation) throw new Error('Unknown operation; it may have expired from the 200-entry history.');
-      return operation;
+      return { ...operation };
     }
-    return dispatch(action, params);
+    return dispatch(action, params, capture);
   };
-  async function invoke(action, params) {
+  async function invoke(action, params, capture) {
     try {
-      const result = jsonValue(await perform(action, params));
+      const result = jsonValue(await perform(action, params, capture));
       if (action !== 'workflow.execute' || result?.dryRun) record(action, params, result);
       return result;
     } catch (error) {
@@ -130,33 +135,38 @@ async function startBridge({ project, version, dispatch, controls = () => ({}), 
       // Evict only finished operations. Never lose track of an in-flight edit.
       if (operations.size >= 200) {
         const finished = [...operations].find(([, value]) => ['completed', 'failed'].includes(value.state));
-        if (finished) operations.delete(finished[0]);
+        if (finished) { operations.delete(finished[0]); results.remove(finished[0]); }
         else return send(res, 429, { ok: false, requestId, error: 'Operation queue is full.' });
       }
-      const record = { requestId, action, state: 'queued', queuedAt: new Date().toISOString() };
+      const record = { requestId, action, state: 'queued', resultAvailable:false, queuedAt: new Date().toISOString() };
+      const singleCancel = action === 'workflow.execute' && params.steps?.length === 1 && params.steps[0]?.op === 'workflow.cancel';
+      if (action === 'workflow.execute' && params.persistent && !params.dryRun && enqueue) {
+        record.taskId = enqueue(params, requestId);
+      }
       operations.set(requestId, record);
-      const run = queue.then(async () => {
+      const run = (singleCancel ? Promise.resolve() : queue).then(async () => {
         record.state = 'running';
         record.startedAt = new Date().toISOString();
         event('operation.started', { requestId, action });
         try {
-          const result = await invoke(action, params);
-          record.state = result?.ok === false ? 'failed' : 'completed';
-          if (result?.ok === false) record.error = result.failed?.error || 'Workflow reported failure.';
-          // Avoid retaining screenshots and large inspector dumps in operation history.
-          record.resultAvailable = false;
+          const collector = collect();
+          const result = await invoke(action, record.taskId ? { ...params, taskId:record.taskId } : params, collector.capture);
+          record.outcome = outcome(action, result);
+          record.state = record.outcome === 'failed' ? 'failed' : 'completed';
+          if (record.state === 'failed') record.error = 'Workflow reported failure.';
+          results.save(record, collector.finish(action, result));
           event(`operation.${record.state}`, { requestId, action });
           return result;
         } catch (error) {
           record.state = 'failed';
-          record.error = error.message || String(error);
+          record.error = ['editor.script','editor.request'].includes(action) ? 'Editor operation failed.' : error.message || String(error);
           event('operation.failed', { requestId, action, error: record.error });
           throw error;
         } finally {
           record.finishedAt = new Date().toISOString();
         }
       });
-      queue = run.catch(() => {});
+      if (!singleCancel) queue = run.catch(() => {});
       try { send(res, 200, { ok: true, requestId, result: await run }); }
       catch (error) { send(res, 500, { ok: false, requestId, error: error.message || String(error) }); }
     } catch (error) {
@@ -195,6 +205,8 @@ async function startBridge({ project, version, dispatch, controls = () => ({}), 
     await new Promise(resolve => server.close(resolve));
     throw error;
   }
+  const expiry = setInterval(results.sweep, 10_000);
+  expiry.unref?.();
   return {
     event, getStatus, stdioPids,
     query(action, params) {
@@ -221,12 +233,14 @@ async function startBridge({ project, version, dispatch, controls = () => ({}), 
       });
     },
     dashboard() {
+      results.sweep();
       const history = [...operations.values()].slice(-30).reverse();
       const counts = { queued: 0, running: 0, completed: 0, failed: 0 };
       for (const op of operations.values()) counts[op.state]++;
       return { ...getStatus(), history, counts, traffic: { ...traffic }, latestEvent: sequence };
     },
     async close() {
+      clearInterval(expiry);
       process.off('exit', removeDescriptor);
       removeDescriptor();
       await new Promise(resolve => {

@@ -10,6 +10,10 @@ function tool(name, description, shape, action, readOnly = false, convert = valu
 const resource = z.string().min(1).max(1000);
 const localUrl = z.string().startsWith('db://assets/').max(1000);
 const previewOnly = z.boolean().default(true);
+const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+tool('workflow_assert','Require strict scalar equality or numeric gte/lte. Use a result reference for actual in cocos_execute. A mismatch stops the batch.',{
+  actual: scalar, operator: z.enum(['equals','gte','lte']), expected: scalar
+},'workflow.assert',true);
 tool('ui_fix_layout','Move a direct Canvas child just enough to fit inside its Canvas with margin. Refuses Widget, parent Layout and oversized nodes. Preview first.',{
   node:resource,margin:z.number().min(0).max(1000).default(0),dryRun:previewOnly
 },'ui.fixLayout');
@@ -20,8 +24,24 @@ for (const [domain,types] of Object.entries({
 })) tool(domain+'_configure','Ensure a '+domain+' component and set typed properties. Use component.properties for fields and {$asset:url} for meshes, material arrays and clips. Missing component previews cannot check property types.',{
   node:resource,component:z.enum(types),properties:jsonObject.default({}),dryRun:previewOnly
 },domain+'.configure');
-tool('workflow_resume','Resume a failed batch once within 5 minutes. Skips completed steps and preserves refs. Verify partial effects first. Supply corrected params for failedId if needed. Defaults to dryRun.', {
-  resumeId:z.string().uuid(), failedId:resource, params:jsonObject.optional(), dryRun:previewOnly
+const taskId = z.string().uuid();
+tool('workflow_history','List project tasks and conflicts, newest first. Supply taskId for step receipts and attempt counts.', {
+  taskId:taskId.optional(), state:z.enum(['queued','running','cancelling','cancelled','interrupted','failed','unknown','completed','corrupt']).optional(),
+  offset:z.number().int().nonnegative().default(0), limit:z.number().int().min(1).max(50).default(10)
+},'workflow.history',true);
+tool('workflow_cancel','Stop a persistent task before its next step. Run as a single step. Native calls in progress finish first.',{taskId},'workflow.cancel');
+tool('workflow_cleanup','Preview or remove a finished task by ID or inactive records older than retentionDays. Never removes scene or resource backups.',{
+  taskId:taskId.optional(), retentionDays:z.number().int().min(1).max(3650).default(30), dryRun:previewOnly
+},'workflow.cleanup');
+tool('scene_checkpoint','Save current serialized scene, unsaved edits and dependency revisions to a local checkpoint. Does not save the scene asset.',{
+  backupIds:z.array(taskId).max(100).default([])
+},'scene.checkpoint');
+tool('scene_restore','Compare a scene checkpoint to the active scene and restore only as a new scene. Defaults to preview. Never overwrites assets or opens the copy.',{
+  checkpointId:taskId, url:localUrl.endsWith('.scene'), dryRun:previewOnly
+},'scene.restore');
+tool('workflow_resume','Preview first. Use taskId for persistent tasks and inputs keyed by remaining step ID. Or use resumeId and failedId for a 5 minute memory checkpoint. Use params to correct the failed step.', {
+  taskId:taskId.optional(), inputs:z.record(z.string(),jsonObject).optional(),
+  resumeId:taskId.optional(), failedId:resource.optional(), params:jsonObject.optional(), dryRun:previewOnly
 },'workflow.resume');
 for (const op of ['undo','redo']) tool('editor_'+op,'Request one native scene '+op+' and compare serialized scene hashes. Inspect changed before continuing.',{},'editor.'+op);
 for (const op of ['create','saveAs']) tool('scene_'+op, (op==='create'?'Create empty scene using current environment.':'Save current in-memory scene as a new copy.')+' Refuses overwrite. Leaves current editor open. Use scene.open separately.',{
@@ -194,7 +214,8 @@ tool('knowledge_query', 'Search bundled practical guidance for UI, undo, prefabs
   query: z.string().min(1).max(200), limit: z.number().int().min(1).max(10).default(3),
 }, 'knowledge.query', true);
 tool('editor_status', 'Check bridge connection, actual Creator version and configured project. Does not require the scene to be ready.', {}, 'status', true);
-tool('editor_operation_status', 'Inspect a timed-out request by requestId. Completed means the handler returned; verify resulting editor state. History holds up to 200 operations.', { requestId: z.string() }, 'operation.status', true);
+tool('editor_operation_status', 'Inspect a timed-out request by requestId. Check resultAvailable, then operation.result. History holds up to 200 operations.', { requestId: z.string() }, 'operation.status', true);
+tool('editor_operation_result', 'Recover safe identifiers and failure codes for a request without replaying edits. Available for up to 5 minutes. Use full detail for long batches.', { requestId: z.string().min(1).max(100) }, 'operation.result', true);
 tool('editor_events', 'Read recent bridge operation events and scene/save/compile/build broadcasts. This is not the complete Creator console. Use after=latest to poll incrementally.', { after: z.number().int().nonnegative().optional() }, 'events', true);
 tool('editor_logs', 'Read Creator console logs (including errors and compilation messages) via Editor.Logger.query. Filter by level, message substring, or since timestamp in milliseconds. Returns the latest matching entries.', {
   level: z.enum(['log', 'info', 'warn', 'error']).optional(), filter: z.string().optional(),
@@ -224,8 +245,8 @@ tool('node_create', 'Create an undoable node, or instantiate a prefab/built-in a
   nameIncrease: z.boolean().default(false),
 }, 'node.create');
 tool('node_remove', 'Delete the specified scene nodes using the editor.', { uuids }, 'node.remove');
-tool('node_duplicate', 'Duplicate scene nodes using Creator.', { uuids }, 'node.duplicate');
-tool('node_reparent', 'Move scene nodes under a parent, optionally preserving world transforms.', { uuids, parent: z.string().min(1), keepWorldTransform: z.boolean().default(true) }, 'node.reparent');
+tool('node_duplicate', 'Duplicate scene nodes. Read back the new nodes and their parents, return the new UUID array.', { uuids }, 'node.duplicate');
+tool('node_reparent', 'Move scene nodes under a parent, optionally preserving world transforms. Verify hierarchy and return the moved UUID array.', { uuids, parent: z.string().min(1), keepWorldTransform: z.boolean().default(true) }, 'node.reparent');
 tool('property_set', 'Set one inspector property through Creator with undo recording. Provide a dump using the actual type and new value from node_inspect, e.g. {type:"String",value:"Player"}. Node paths include name, position, rotation, scale; component paths are relative to its UUID.', {
   uuid: z.string().min(1), path: z.string().min(1), dump: jsonObject,
 }, 'property.set');

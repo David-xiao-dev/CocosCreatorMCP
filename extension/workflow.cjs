@@ -1,5 +1,6 @@
 'use strict';
 const FORBIDDEN = new Set(['__proto__', 'prototype', 'constructor']);
+const visualChecks = new Set(['ui.compare', 'ui.adaptationTest']);
 const refPattern = /^([A-Za-z][\w-]{0,39})#((?:\/(?:[^~]|~[01])*)*)$/;
 const isRef = value => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 1 && typeof value.$ref === 'string';
 function reference(value, previous) {
@@ -15,14 +16,18 @@ function pointer(value, path) {
   }
   return value;
 }
-function resolve(value, results) {
-  if (isRef(value)) { const [, id, path] = reference(value.$ref, results); return pointer(results.get(id), path); }
-  if (Array.isArray(value)) return value.map(item => resolve(item, results));
+function resolve(value, results, partial = false) {
+  if (isRef(value)) {
+    if (partial && !results.has(value.$ref.split('#')[0])) return value;
+    const [, id, path] = reference(value.$ref, results);
+    return pointer(results.get(id), path);
+  }
+  if (Array.isArray(value)) return value.map(item => resolve(item, results, partial));
   if (value && typeof value === 'object') {
     const output = {};
     for (const [key, item] of Object.entries(value)) {
       if (FORBIDDEN.has(key)) throw new Error(`Forbidden key: ${key}`);
-      output[key] = resolve(item, results);
+      output[key] = resolve(item, results, partial);
     }
     return output;
   }
@@ -68,14 +73,22 @@ function validate(schema, value, { root = schema, previous, path = '$', depth = 
   } else if (schema.type === 'boolean' && typeof value !== 'boolean') fail('expected boolean');
   else if (schema.type === 'null' && value !== null) fail('expected null');
 }
-function preflight(steps, catalog) {
+function preflight(steps, catalog, completed = new Map()) {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 100) throw new Error('Use 1–100 steps.');
   const previous = new Map();
   for (const step of steps) {
     if (!step || !/^[A-Za-z][\w-]{0,39}$/.test(step.id) || previous.has(step.id)) throw new Error('Each step needs a unique id (1–40 letters, digits, _ or -; start with a letter).');
-    if (Object.keys(step).some(k => !['id', 'op', 'params', 'fields', 'output'].includes(k))) throw new Error(`Unknown step field: ${step.id}`);
+    if (Object.keys(step).some(k => !['id', 'op', 'params', 'fields', 'output', 'onCheckFailure'].includes(k))) throw new Error(`Unknown step field: ${step.id}`);
+    if (step.onCheckFailure !== undefined && (!visualChecks.has(step.op) || !['stop','report'].includes(step.onCheckFailure))) {
+      throw new Error('onCheckFailure is stop or report, only for ui.compare and ui.adaptationTest.');
+    }
     const operation = catalog.find(op => op.action === step.op);
     if (!operation) throw new Error(`Unknown operation: ${step.op}`);
+    if (step.op === 'workflow.cancel' && steps.length !== 1) throw new Error('Use workflow.cancel alone.');
+    if (step.op === 'workflow.resume') {
+      const p = step.params || {};
+      if (p.taskId ? p.resumeId !== undefined : !p.resumeId || !p.failedId || p.inputs) throw new Error('Supply taskId or resumeId with failedId.');
+    }
     if (step.op === 'editor.screenshot') throw new Error('Screenshots must use cocos_observe, which returns MCP image content.');
     if (step.fields !== undefined && (!Array.isArray(step.fields) || step.fields.length > 30 || step.fields.some(p => typeof p !== 'string' || (p !== '' && !p.startsWith('/'))))) throw new Error('fields must contain up to 30 JSON pointers.');
     if (step.output && !['summary', 'full', 'none'].includes(step.output)) throw new Error('Invalid output mode.');
@@ -87,8 +100,10 @@ function preflight(steps, catalog) {
         scan(child, depth + 1);
       }
     }
-    scan(step.params);
-    validate(operation.inputSchema, step.params || {}, { previous });
+    if (!completed.has(step.id)) {
+      scan(step.params);
+      validate(operation.inputSchema, step.params || {}, { previous });
+    }
     previous.set(step.id, null);
   }
   return steps.map(step => ({ id: step.id, op: step.op, readOnly: catalog.find(op => op.action === step.op).readOnly }));
@@ -123,38 +138,93 @@ function summary(value, depth = 0) {
   const entries = Object.entries(value);
   return Object.fromEntries([...entries.slice(0, 30).map(([key, item]) => [key, summary(item, depth + 1)]), ...(entries.length > 30 ? [['__summary', { truncated: true, totalKeys: entries.length }]] : [])]);
 }
-async function execute(steps, { catalog, dispatch, check = () => {}, progress = () => {}, dryRun = false, prior = new Map(), checkpoint, record = () => {} }) {
-  const plan = preflight(steps, catalog);
-  for (const item of steps.slice(prior.size)) check(item.op, item.params);
-  if (dryRun) return { ok: true, dryRun: true, plan, note: 'Schema/reference validation only. Runtime state, permissions and reference value types are checked at execution; no edits made.' };
+function outcome(op, result) {
+  if (op === 'workflow.execute' || op === 'workflow.resume') {
+    if (result?.ok === false) return 'failed';
+    if (result?.failedChecks?.length) return 'warning';
+  }
+  if (visualChecks.has(op) && result?.passed === false) return 'warning';
+  if (op === 'build.status' || op === 'build.start') {
+    if (['waiting','processing'].includes(result?.state)) return 'pending';
+    if (['failure','cancel'].includes(result?.state)) return 'warning';
+  }
+  return 'completed';
+}
+function assertScalar({ actual, operator, expected }) {
+  const numeric = Number.isFinite(actual) && Number.isFinite(expected);
+  const sameType = actual === null || expected === null ? actual === expected : typeof actual === typeof expected;
+  const passed = operator === 'equals' ? sameType && actual === expected
+    : numeric && (operator === 'gte' ? actual >= expected : operator === 'lte' && actual <= expected);
+  if (!passed) throw Object.assign(new Error('Scalar assertion failed.'), {
+    code: 'ASSERTION_FAILED', evidence: { operator, actual: summary(actual), expected: summary(expected) }
+  });
+  return { passed: true };
+}
+function visualFailure(step, params, result) {
+  const evidence = step.op === 'ui.compare' ? { ratio: result.ratio, maxRatio: params.maxRatio }
+    : { failedSizes: result.results?.filter(r => !r.passed).map(r => r.size), sizeTolerance: params.sizeTolerance };
+  return { id: step.id, op: step.op, code: 'ASSERTION_FAILED', error: 'Visual acceptance check failed.', evidence };
+}
+async function execute(steps, { catalog, dispatch, check = () => {}, progress = () => {}, dryRun = false, prior = new Map(), checkpoint, record = () => {}, ready, capture, priorChecks = [], journal }) {
+  const plan = preflight(steps, catalog, prior);
+  for (const item of steps.slice(prior.size)) await check(item.op, resolve(item.params || {}, prior, true), true);
+  if (dryRun) return { ok: true, dryRun: true, plan, note: 'Checked schema, references and permissions on known targets. Dynamic values and permissions are checked again at execution. No edits made.' };
+  ready?.();
   const results = new Map(prior);
   const completed = [];
+  const failedChecks = [...priorChecks];
   for (const step of steps.slice(prior.size)) {
-    let params;
+    let params, result;
     try {
-      check(step.op);
       const operation = catalog.find(op => op.action === step.op);
       params = defaults(operation.inputSchema, resolve(step.params || {}, results));
       validate(operation.inputSchema, params);
+      await check(step.op, params);
+      await journal?.start(step, params);
       progress({ id: step.id, op: step.op, state: 'running' });
-      const result = await dispatch(step.op, params);
+      result = await dispatch(step.op, params, capture);
+      if (visualChecks.has(step.op)) {
+        if (typeof result?.passed !== 'boolean') throw new Error('Missing visual check verdict.');
+        if (!result.passed) {
+          const failure = visualFailure(step, params, result);
+          if (step.onCheckFailure !== 'report') throw Object.assign(new Error(failure.error), failure);
+          failedChecks.push(failure);
+        }
+      }
+      if (step.op === 'workflow.resume') {
+        failedChecks.push(...(result.failedChecks || []));
+        if (!result.ok) {
+          record(step.op, params, result);
+          progress({ id:step.id, op:step.op, state:'failed', error:result.failed.error });
+          return { ok:false, atomic:false, completed:completed.length, steps:completed,
+            failed:{ ...result.failed, resumeStep:step.id }, resumeId:result.resumeId, taskId:result.taskId, conflicts:result.conflicts, missing:result.missing, failedChecks,
+            resumed:{ completed:result.completed, skippedCompleted:result.skippedCompleted, steps:result.steps },
+            skipped:[...result.skipped, ...steps.slice(results.size + 1).map(s => s.id)], recovery:result.recovery };
+        }
+      }
+      await journal?.complete(step, result, params);
       results.set(step.id, result);
+      capture?.(step, result);
       let output, outputWarning;
       try { output = step.output === 'none' ? undefined : step.fields ? Object.fromEntries(step.fields.map(p => [p, pointer(result, p)])) : step.output === 'full' ? result : compact(step.op, result); }
       catch (error) { output = compact(step.op, result); outputWarning = `Operation completed, but output projection failed: ${error.message}. Do not replay this edit.`; }
       completed.push({ id: step.id, ok: true, ...(output !== undefined ? { result: output } : {}), ...(outputWarning ? { outputWarning } : {}) });
-      progress({ id: step.id, op: step.op, state: 'completed' });
+      progress({ id: step.id, op: step.op, state: 'completed', outcome: outcome(step.op, result) });
       record(step.op, params, result);
     } catch (error) {
-      record(step.op, params || step.params, null, error);
+      record(step.op, params || step.params, result, error);
       progress({ id: step.id, op: step.op, state: 'failed', error: error.message });
-      const failed = { id: step.id, op: step.op, error: error.message };
+      const failed = { id: step.id, op: step.op, error: error.message, code: error.code || 'STEP_FAILED' };
+      if (error.code === 'ASSERTION_FAILED') {
+        failed.evidence = error.evidence;
+        failedChecks.push(failed);
+      }
       let resumeId;
-      try { resumeId = await checkpoint?.(steps, results); }
+      try { if (!journal) resumeId = await checkpoint?.(steps, results, failedChecks.filter(f => f !== failed)); }
       catch { /* Preserve original failure even if the editor is unavailable. */ }
-      return { ok: false, atomic: false, completed: completed.length, steps: completed, failed, resumeId, skipped: steps.slice(results.size + 1).map(s => s.id), recovery: 'Earlier steps remain applied. Inspect partial effects of the failed step before using workflow.resume.' };
+      return { ok: false, atomic: false, completed: completed.length, steps: completed, failed, failedChecks, resumeId, skipped: steps.slice(results.size + 1).map(s => s.id), recovery: 'Earlier steps remain applied. Inspect partial effects of the failed step before using workflow.resume.' };
     }
   }
-  return { ok: true, atomic: false, completed: completed.length, steps: completed };
+  return { ok: true, atomic: false, completed: completed.length, steps: completed, ...(failedChecks.length ? { failedChecks } : {}) };
 }
-module.exports = { isRef, pointer, resolve, validate, defaults, preflight, summary, compact, execute };
+module.exports = { isRef, pointer, resolve, validate, defaults, preflight, summary, compact, execute, outcome, assertScalar };

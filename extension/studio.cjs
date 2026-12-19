@@ -79,7 +79,7 @@ function createStudio(context) {
   const { db, info, source } = createStore(context);
   const scene = (message, ...args) => request('scene', message, ...args);
   const actions = new Set(['scene.create','scene.saveAs','editor.undo','editor.redo','component.batch','ui.fixLayout','render.configure','physics.configure','audio.configure']);
-  async function run(action, p) {
+  async function run(action, p, savedScene) {
     if (action === 'component.batch') return patchBatch(dispatch, p);
     if (action === 'ui.fixLayout') {
       const measure = async node => (await dispatch('ui.measure',{node}));
@@ -138,7 +138,7 @@ function createStudio(context) {
     if (!p.url.endsWith('.scene') || !p.url.split('/').at(-1).slice(0,-6)) throw new Error('Expected a named .scene destination.');
     if (await db('query-asset-info', p.url)) throw new Error('Destination exists.');
     if (await scene('query-scene-mode') !== 'general') throw new Error('Switch to the normal scene editor first.');
-    const body = serializeScene(await scene('query-scene-json'), p.url.split('/').at(-1).slice(0,-6), action === 'scene.create');
+    const body = serializeScene(savedScene ?? await scene('query-scene-json'), p.url.split('/').at(-1).slice(0,-6), action === 'scene.create');
     if (p.dryRun) return { dryRun: true, url: p.url, bytes: Buffer.byteLength(body) };
     if (await db('create-asset', p.url, body, { overwrite: false, rename: false }) === false) throw new Error('Scene creation rejected.');
     const asset = await info(p.url, true);

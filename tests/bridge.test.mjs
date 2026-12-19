@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { BridgeClient } from '../src/client.mjs';
 const { startBridge } = createRequire(import.meta.url)('../extension/bridge.cjs');
+const { collect, createResults } = createRequire(import.meta.url)('../extension/operation-results.cjs');
 
 async function setup(t, dispatch) {
   const project = await fs.mkdtemp(path.join(os.tmpdir(), 'cocos-mcp-'));
@@ -55,13 +56,73 @@ test('timed-out edits remain observable while running and after completion', asy
   const pending = new Promise(resolve => { finish = resolve; });
   const { client } = await setup(t, async () => pending);
   let failure;
-  try { await client.call('edit', {}, { timeout: 100 }); } catch (error) { failure = error; }
+  try { await client.call('node.create', {}, { timeout: 200 }); } catch (error) { failure = error; }
   assert.ok(failure?.requestId);
   assert.match(failure.message, /do not blindly retry/);
   assert.equal((await client.call('operation.status', { requestId: failure.requestId })).result.state, 'running');
-  finish({ applied: true });
+  const requestId = failure.requestId;
+  assert.equal((await client.call('operation.result',{requestId})).result.state,'pending');
+  finish('created-id');
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal((await client.call('operation.status', { requestId: failure.requestId })).result.state, 'completed');
+  assert.equal((await client.call('operation.status',{requestId})).result.resultAvailable,true);
+  assert.equal((await client.call('operation.result',{requestId})).result.result,'created-id');
+  await assert.rejects(client.call('node.create',{}, {requestId}),/Duplicate/);
+});
+
+test('interrupted response bodies and connection failures keep the original ID',async t=>{
+  const {client}=await setup(t,()=>null);
+  const requestId=randomUUID();
+  for(const fetch of [
+    async()=>{throw Error('offline')},
+    async()=>({ok:true,json:async()=>{throw Error('truncated')}})
+  ]) {
+    const mock=t.mock.method(globalThis,'fetch',fetch);
+    await assert.rejects(client.call('node.create',{}, {requestId}),err=>err.requestId===requestId && err.message.includes(requestId));
+    mock.mock.restore();
+  }
+});
+
+test('bounded recovery omits script output, screenshot, projections and arbitrary error messages',async t=>{
+  const secret={ok:false,uuid:'private',url:'db://assets/private',data:'private',passed:false};
+  const {client}=await setup(t,(op,p,capture)=>{
+    if(op!=='workflow.execute')return secret;
+    capture({op:'editor.script',id:'code'},secret);
+    capture({op:'asset.write',id:'file'},{url:'db://assets/Test.ts',content:'private'});
+    capture({op:'build.start',id:'build'},{runId:'run1',token:'private'});
+    return {ok:false,completed:3,steps:[secret],failed:{id:'check',op:'workflow.assert',error:'private',code:'ASSERTION_FAILED'},resumeId:'resume-id'};
+  });
+  for(const op of ['editor.script','editor.request','editor.screenshot','node.inspect']){
+    const {requestId}=await client.call(op);
+    assert.equal((await client.call('operation.status',{requestId})).result.state,'completed');
+    assert.equal((await client.call('operation.result',{requestId})).result.state,'unavailable');
+  }
+  const {requestId}=await client.call('workflow.execute');
+  const q=(await client.call('operation.result',{requestId})).result;
+  assert.equal(q.operationState,'failed');
+  assert.doesNotMatch(JSON.stringify(q),/private/);
+  assert.equal(q.result.resumeId,'resume-id');
+  assert.equal(q.result.steps[1].result.runId,'run1');
+});
+
+test('results truncate at 64 KiB, evict by total size, history and time',()=>{
+  let now=0;
+  const cache=createResults(()=>now);
+  const batch=collect();
+  for(let i=0;i<100;i++)batch.capture({id:'write'+i,op:'asset.write'},{url:'db://assets/'+'a'.repeat(980)});
+  const summary=batch.finish('workflow.execute',{ok:true,completed:100});
+  assert.equal(summary.truncated,true);
+  assert.ok(Buffer.byteLength(JSON.stringify(summary.result))<=65536);
+  const records=Array.from({length:70},(_,i)=>({state:'completed',requestId:String(i)}));
+  for(const record of records) cache.save(record,summary);
+  assert.equal(cache.query(records[0]).reason,'evicted');
+  assert.equal(records[0].resultAvailable,false);
+  assert.equal(cache.query(records[69]).state,'truncated');
+  cache.remove('68');
+  assert.equal(cache.query(records[68]).state,'unavailable');
+  now=300000;
+  assert.equal(cache.query(records[69]).reason,'expired');
+  assert.equal(records[69].resultAvailable,false);
 });
 
 test('non-JSON results fail cleanly and the next operation succeeds', async t => {

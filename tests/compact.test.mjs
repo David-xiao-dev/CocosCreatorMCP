@@ -13,10 +13,11 @@ const { execute } = createRequire(import.meta.url)('../extension/workflow.cjs');
 test('compact MCP has four discoverable tools, validates readonly access, executes batch refs and returns images', async t => {
   const project = await fs.mkdtemp(path.join(os.tmpdir(), 'cocos-compact-'));
   let calls = 0;
-  const dispatch = async (op, params) => {
-    if (op === 'workflow.execute') return execute(params.steps, { catalog, dispatch, dryRun: params.dryRun });
+  const dispatch = async (op, params, capture) => {
+    if (op === 'workflow.execute') return execute(params.steps, { catalog, dispatch, capture, dryRun: params.dryRun });
     calls++;
     if (op === 'node.create') return 'node-1';
+    if (op === 'ui.compare') return {passed:false,ratio:0.7};
     if (op === 'editor.screenshot') return { mimeType: 'image/png', data: 'aGVsbG8=' };
     return { uuid: params.uuid };
   };
@@ -42,6 +43,17 @@ test('compact MCP has four discoverable tools, validates readonly access, execut
   const result = JSON.parse(batch.content[0].text).result;
   assert.equal(result.ok, true);
   assert.equal(result.steps[1].result['/uuid'], 'node-1');
+  const requestId=JSON.parse(batch.content[0].text).requestId;
+  const recovered=await call('cocos_observe',{op:'operation.result',params:{requestId},detail:'full'});
+  assert.equal(JSON.parse(recovered.content[0].text).result.result.steps[0].result,'node-1');
+  const check={op:'ui.compare',params:{windowId:1,baselineId:'b125ef12-85fd-4460-957a-c21d2e0a1a39'}};
+  const diagnostic=await call('cocos_observe',check);
+  assert.ok(!diagnostic.isError);
+  assert.equal(JSON.parse(diagnostic.content[0].text).result.passed,false);
+  assert.equal((await call('cocos_execute',{steps:[{id:'check',...check}]})).isError,true);
+  const report=await call('cocos_execute',{steps:[{id:'check',...check,onCheckFailure:'report'}]});
+  assert.ok(!report.isError);
+  assert.equal(JSON.parse(report.content[0].text).result.failedChecks.length,1);
   const screenshot = await call('cocos_observe', { op: 'editor.screenshot', params: { windowId: 1 } });
   assert.equal(screenshot.content[1].type, 'image');
 });

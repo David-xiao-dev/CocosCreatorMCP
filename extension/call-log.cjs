@@ -1,6 +1,9 @@
 'use strict';
 const { randomUUID } = require('crypto');
+const { outcome } = require('./workflow.cjs');
 const labels = {
+  'workflow.history':'查询任务','workflow.cancel':'请求取消','workflow.cleanup':'清理任务','scene.checkpoint':'备份场景','scene.restore':'恢复场景副本',
+  'workflow.assert':'检查结果','operation.result':'取回结果','ui.compare':'画面对比','ui.adaptationTest':'分辨率适配',
   'node.create':'创建节点','node.remove':'删除节点','node.inspect':'查看节点','node.resolve':'查找节点',
   'node.duplicate':'复制节点','node.reparent':'调整父节点','component.add':'添加组件','component.remove':'移除组件',
   'component.patch':'修改组件','component.properties':'读取组件','property.set':'设置属性','component.batch':'批量修改组件',
@@ -19,6 +22,7 @@ function short(value, max=28) {
   return s.length>max ? s.slice(0,max-1)+'…' : s;
 }
 function reason(error) {
+  if (error?.code === 'ASSERTION_FAILED') return '验收未通过';
   const message=error?.message || '';
   for (const [pattern,text] of [
     [/paused/i,'编辑已暂停'],[/所见即所得|disabled/i,'权限受限'],[/ambiguous|multiple match/i,'目标不唯一'],
@@ -30,7 +34,9 @@ function reason(error) {
 }
 function summary(op,p={},r,error) {
   const dry=p.dryRun===true || r?.dryRun===true;
-  const failed=!!error || r===false || r?.ok===false || r?.passed===false || (op.startsWith('build.') && ['failure','cancel'].includes(r?.state));
+  const status=outcome(op,r);
+  const failed=!!error || status==='failed';
+  const warning=!failed && status==='warning';
   let target=p.node || p.target || p.url || p.asset || p.name || p.uuid;
   if (op==='ui.build') target=p.tree?.name || p.template;
   if (op==='component.add' || op==='component.patch' || op==='ui.layout') target=[p.node,p.component].filter(Boolean).join(' · ');
@@ -48,9 +54,9 @@ function summary(op,p={},r,error) {
   else if (op==='workflow.execute') detail=p.steps?.length+' 步';
   else if (op==='build.status' || op==='build.start') detail=short(r?.state);
   else if (op==='ui.layout') detail=({remove:'移除',ensure:'补齐',configure:'配置',inspect:'查看'})[p.action];
-  const state=failed?'失败':dry?'预检通过':r?.sent || r?.verified===false?'已发送':'成功';
+  const state=failed?'失败':warning?'警告':status==='pending'?'未完成':dry?'预检通过':r?.sent || r?.verified===false?'已发送':'成功';
   const message=[labels[op] || short(op), short(target), short(detail,16)].filter(Boolean).join(' · ');
-  return {failed,text:short(message,56)+'　'+(failed && dry?'预检失败':state)};
+  return {failed,warning,text:short(message,56)+'　'+(failed && dry?'预检失败':state)};
 }
 function createLog() {
   const session=randomUUID(), rows=[];

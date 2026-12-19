@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { BridgeClient } from '../src/client.mjs';
+
+const index = process.argv.indexOf('--project');
+if (index < 0 || !process.argv[index+1]) throw new Error('Use --project <disposable project>. Creates persistent test assets and scenes.');
+const project = path.resolve(process.argv[index+1]);
+const c = new BridgeClient(project);
+const call = async (a,p={})=>(await c.call(a,p)).result;
+const key = 'Beta'+randomUUID().replaceAll('-','').slice(0,10);
+const url = 'db://assets/'+key+'.prefab';
+const dest = 'db://assets/'+key+'Recovered.scene';
+const status = await call('status');
+assert.equal(path.relative(project,status.project),'');
+assert.equal(status.editorVersion,'3.8.8');
+const original = await call('scene.tree');
+const report = { editor:status.editorVersion, checks:[] };
+const run = async (steps)=>call('workflow.execute',{steps,persistent:true});
+const failed = await run([
+  {id:'make',op:'node.create',params:{name:key},output:'none'},
+  {id:'save',op:'scene.save'},
+  {id:'gate',op:'workflow.assert',params:{actual:0,expected:1,operator:'equals'}},
+  {id:'read',op:'node.inspect',params:{uuid:{$ref:'make#'}},output:'none'}
+]);
+assert.equal(failed.state,'failed');
+const taskId = failed.taskId;
+const node = (await call('workflow.history',{taskId})).steps[0].result;
+const retry = {taskId,params:{actual:1,expected:1,operator:'equals'}};
+assert.equal((await call('workflow.resume',retry)).canResume,true);
+await call('property.set',{uuid:node,path:'name',dump:{type:'String',value:key+'Changed'}});
+const conflict = await call('workflow.resume',retry);
+assert.equal(conflict.canResume,false);
+report.conflicts = conflict.conflicts.filter(x=>x.id===node);
+assert.ok(report.conflicts.some(x=>x.fields?.includes('_name')));
+await call('property.set',{uuid:node,path:'name',dump:{type:'String',value:key}});
+assert.equal((await call('workflow.resume',{...retry,dryRun:false})).state,'completed');
+const history = await call('workflow.history',{taskId});
+assert.deepEqual(history.steps.map(s=>s.attempts),[1,1,2,1]);
+report.steps=history.steps.map(({id,attempts,state})=>({id,attempts,state}));
+report.checks.push('resume blocked on renamed node, continued after correction');
+await call('component.add',{uuid:node,component:'cc.Label'});
+const prefab = await call('prefab.create',{node,url});
+await call('scene.save');
+await call('component.patch',{node:prefab.node,component:'cc.Label',properties:{string:'BetaChanged'}});
+const applied=await call('prefab.apply',{node:prefab.node,expectedRevision:prefab.revision});
+await call('node.create',{name:key+'Unsaved'});
+const cp=await call('scene.checkpoint',{backupIds:[applied.backupId]});
+const restore={checkpointId:cp.checkpointId,url:dest};
+const preview=await call('scene.restore',restore);
+assert.equal(preview.dryRun,true);
+const copy=await call('scene.restore',{...restore,dryRun:false});
+assert.equal(copy.verified,true);
+assert.equal(copy.backups[0].state,'available');
+assert.equal((await call('scene.tree')).uuid,original.uuid);
+await assert.rejects(call('scene.open',{asset:dest}),/unsaved/);
+await call('scene.save');
+await call('scene.open',{asset:dest});
+const tree = await call('scene.tree');
+const instance = tree.children.find(n=>n.name===key && n.prefab?.assetUuid===prefab.assetUuid);
+assert.ok(instance);
+const label=(await call('component.properties',{node:instance.uuid,component:'cc.Label',names:['string']})).properties.string.value;
+assert.equal(label,'BetaChanged');
+assert.ok(tree.children.some(n=>n.name===key+'Unsaved'));
+report.checks.push('dirty scene preserved, recovered copy reopened with prefab and unsaved node');
+report.copy={url:copy.url,verified:copy.verified,dependencies:cp.dependencies,label,backups:copy.backups};
+report.failed={id:failed.failed.id,code:failed.failed.code,skipped:failed.skipped};
+await call('scene.open',{asset:original.uuid});
+const dir=new URL('../artifacts/versions/v1.4.0-beta.1/',import.meta.url);
+await fs.mkdir(dir,{recursive:true});
+await fs.writeFile(new URL('live-recovery.json',dir),JSON.stringify(report,null,2));
+console.log(JSON.stringify(report,null,2));

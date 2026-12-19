@@ -1,5 +1,48 @@
 [
   {
+    "action": "workflow.assert",
+    "name": "workflow_assert",
+    "domain": "workflow",
+    "description": "Require strict scalar equality or numeric gte/lte. Use a result reference for actual in cocos_execute. A mismatch stops the batch.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "actual": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "operator": {
+          "type": "string",
+          "enum": [
+            "equals",
+            "gte",
+            "lte"
+          ]
+        },
+        "expected": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "actual",
+        "operator",
+        "expected"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "action": "ui.fixLayout",
     "name": "ui_fix_layout",
     "domain": "ui",
@@ -169,15 +212,193 @@
     }
   },
   {
-    "action": "workflow.resume",
-    "name": "workflow_resume",
+    "action": "workflow.history",
+    "name": "workflow_history",
     "domain": "workflow",
-    "description": "Resume a failed batch once within 5 minutes. Skips completed steps and preserves refs. Verify partial effects first. Supply corrected params for failedId if needed. Defaults to dryRun.",
+    "description": "List project tasks and conflicts, newest first. Supply taskId for step receipts and attempt counts.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "cancelling",
+            "cancelled",
+            "interrupted",
+            "failed",
+            "unknown",
+            "completed",
+            "corrupt"
+          ]
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "default": 10,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "workflow.cancel",
+    "name": "workflow_cancel",
+    "domain": "workflow",
+    "description": "Stop a persistent task before its next step. Run as a single step. Native calls in progress finish first.",
     "readOnly": false,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
+        "taskId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "taskId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "workflow.cleanup",
+    "name": "workflow_cleanup",
+    "domain": "workflow",
+    "description": "Preview or remove a finished task by ID or inactive records older than retentionDays. Never removes scene or resource backups.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "retentionDays": {
+          "default": 30,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "scene.checkpoint",
+    "name": "scene_checkpoint",
+    "domain": "scene",
+    "description": "Save current serialized scene, unsaved edits and dependency revisions to a local checkpoint. Does not save the scene asset.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "backupIds": {
+          "default": [],
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "scene.restore",
+    "name": "scene_restore",
+    "domain": "scene",
+    "description": "Compare a scene checkpoint to the active scene and restore only as a new scene. Defaults to preview. Never overwrites assets or opens the copy.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "checkpointId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 1000,
+          "format": "ends_with",
+          "allOf": [
+            {
+              "pattern": "^db:\\/\\/assets\\/.*"
+            },
+            {
+              "pattern": ".*\\.scene$"
+            }
+          ]
+        },
+        "dryRun": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "checkpointId",
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "workflow.resume",
+    "name": "workflow_resume",
+    "domain": "workflow",
+    "description": "Preview first. Use taskId for persistent tasks and inputs keyed by remaining step ID. Or use resumeId and failedId for a 5 minute memory checkpoint. Use params to correct the failed step.",
+    "readOnly": false,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "inputs": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
         "resumeId": {
           "type": "string",
           "format": "uuid",
@@ -200,10 +421,6 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "resumeId",
-        "failedId"
-      ],
       "additionalProperties": false
     }
   },
@@ -3808,7 +4025,7 @@
     "action": "operation.status",
     "name": "editor_operation_status",
     "domain": "operation",
-    "description": "Inspect a timed-out request by requestId. Completed means the handler returned; verify resulting editor state. History holds up to 200 operations.",
+    "description": "Inspect a timed-out request by requestId. Check resultAvailable, then operation.result. History holds up to 200 operations.",
     "readOnly": true,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3816,6 +4033,28 @@
       "properties": {
         "requestId": {
           "type": "string"
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "action": "operation.result",
+    "name": "editor_operation_result",
+    "domain": "operation",
+    "description": "Recover safe identifiers and failure codes for a request without replaying edits. Available for up to 5 minutes. Use full detail for long batches.",
+    "readOnly": true,
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
         }
       },
       "required": [
@@ -4192,7 +4431,7 @@
     "action": "node.duplicate",
     "name": "node_duplicate",
     "domain": "node",
-    "description": "Duplicate scene nodes using Creator.",
+    "description": "Duplicate scene nodes. Read back the new nodes and their parents, return the new UUID array.",
     "readOnly": false,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4218,7 +4457,7 @@
     "action": "node.reparent",
     "name": "node_reparent",
     "domain": "node",
-    "description": "Move scene nodes under a parent, optionally preserving world transforms.",
+    "description": "Move scene nodes under a parent, optionally preserving world transforms. Verify hierarchy and return the moved UUID array.",
     "readOnly": false,
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
